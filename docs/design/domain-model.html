@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日程智能体 · 领域模型与架构决策 | Calendar Agent</title>
+<style>
+:root{--ink:#1d203b;--muted:#565e75;--accent:#5141c5;--line:#dcdde7;--lilac:#efedff;--mint:#d6f4eb;--green:#116450;--red:#a33624;--paper:#fcfbf8}
+*{box-sizing:border-box}
+html{overflow-anchor:none}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.78 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+button,a,summary{touch-action:manipulation;color:inherit}button,summary{cursor:pointer}button{font:inherit;font-weight:600;font-size:14px;padding:9px 16px;border-radius:9px;background:white;border:1px solid var(--line)}button:hover{border-color:var(--accent);color:var(--accent)}
+:focus-visible{outline:3px solid #de7914;outline-offset:3px}
+button:disabled{cursor:default;opacity:.4}
+a{text-decoration:none}p,h1,h2,h3,figure{margin:0}p{color:var(--muted)}strong{color:var(--ink)}
+.wrap{width:min(1150px,90%);margin:auto}
+header{position:sticky;top:0;z-index:5;background:var(--paper);border-bottom:1px solid var(--line)}
+.row,.brand,nav,.actions{display:flex;gap:14px;align-items:center}.row{justify-content:space-between}
+header .wrap{min-height:72px}.brand{font:bold 19px/1.1 system-ui;gap:10px;letter-spacing:-.6px}
+nav{gap:clamp(14px,2vw,32px);font-size:14px;color:var(--muted)}
+nav a{padding:22px 0;border-bottom:3px solid transparent}
+nav a:hover,nav a[aria-current]{color:var(--accent);border-color:var(--accent)}
+.primary{background:var(--ink);border-color:var(--ink);color:white}.primary:hover{background:var(--accent);color:white}
+section{scroll-margin-top:72px;border-bottom:1px solid var(--line);padding:70px 0 82px}
+.eyebrow,code,.num,.axis,.mono{font:600 13px/1.6 ui-monospace,Menlo,Consolas,monospace;color:var(--accent)}
+.eyebrow{display:flex;align-items:center;gap:12px;letter-spacing:1.4px;margin-bottom:14px}
+.eyebrow:before{content:"";width:28px;height:3px;background:currentColor}
+h1,h2,h3{line-height:1.3}h1{font-size:clamp(38px,4.6vw,66px);letter-spacing:-.055em;margin:20px 0}
+h1 span{font-size:.66em;letter-spacing:-.03em;color:var(--accent);display:block;margin-top:9px}
+h2{font-size:clamp(28px,3vw,39px);letter-spacing:-1px}h3{font-size:20px}
+.intro{max-width:780px;margin:14px 0 28px;font-size:17px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+.hero{grid-template-columns: .95fr 1.05fr;align-items:center;gap:5%}
+#story{padding:58px 0 62px}
+#story .intro{max-width:485px;margin:0 0 25px}
+.switch{display:flex;gap:6px;flex-wrap:wrap}
+.switch button{padding:8px 14px;background:transparent;color:var(--muted)}
+.switch [aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:white}
+.convo{margin:22px 0 0;padding-left:18px;border-left:3px solid #c3bcfb;min-height:134px}
+.convo b{font-size:18px;display:block;margin-bottom:7px}
+.convo p{font-size:15px;max-width:450px}
+.hint,figcaption{font-size:13px;color:var(--muted)}
+.stage{background:radial-gradient(#c8c5ef .8px,transparent .9px) 0 0/16px 16px,#eeedfe;border:1px solid #dfdcff;border-radius:24px;padding:30px}
+.sheet{padding:22px 24px;background:#fff;border:1px solid #dedcf3;border-radius:15px;box-shadow:0 8px 22px #33287610}
+.sheet .row{padding-bottom:15px;border-bottom:1px solid var(--line)}
+.status{font-size:13px;font-weight:600;color:var(--accent);background:var(--lilac);padding:3px 10px;border-radius:6px}
+.schedule{position:relative;height:304px;margin-top:24px;margin-left:57px;background:repeating-linear-gradient(to bottom,#e3e4ed 0 1px,transparent 1px 19.99%)}
+.axis{position:absolute;left:-57px;transform:translateY(-50%);color:var(--muted);font-weight:500}
+.slot{position:absolute;display:flex;flex-direction:column;justify-content:center;left:2%;width:96%;height:calc(40% - 5px);padding:0 12px;border-left:4px solid var(--accent);border-radius:8px;background:var(--lilac);font-size:15px;line-height:1.6;color:#382891}
+.slot small{font:500 13px/1.7 ui-monospace,monospace}
+#review{top:0;transition:top .32s,width .25s}
+#interview{top:60%;height:calc(20% - 5px);background:#ffeddf;color:#8c3d15;border-color:#ed9456}
+#weekly{top:80%;height:calc(20% - 5px);background:#edf0f5;color:#495574;border-color:#919ab5}
+[data-step="1"] #review{top:40%;width:47%;border-style:dashed;border-width:2px}
+[data-step="1"] #interview{left:51%;width:47%;background:#ffe1db;color:var(--red);border-color:#d95540}
+[data-step="2"] #review{top:20%;background:var(--mint);border-color:#24977c;color:var(--green)}
+#timelineNote{font-size:14px;font-weight:600;color:var(--accent);margin-top:18px}
+[data-step="1"] #timelineNote{color:var(--red)}[data-step="2"] #timelineNote{color:var(--green)}
+.stage figcaption{text-align:center;margin:16px 0 0}
+.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:25px}
+.layer{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:stretch;gap:16px}
+.layer article{padding:26px 23px;border-radius:14px;background:#edf0f6}
+.layer article:first-child{background:var(--lilac)}.layer article:last-child{background:var(--mint)}
+.layer h3{margin:9px 0 14px}.layer p{font-size:15px;color:#40465c}
+.layer .link{align-self:center;text-align:center;color:var(--muted);font-size:13px}.link b{display:block;font-size:26px;line-height:1.4;color:var(--accent)}
+.example{padding:18px 22px;margin-top:24px;background:#f1f1ed;border-radius:10px;color:var(--muted);font-size:15px}
+.item{background:var(--ink);color:white;border-radius:16px;padding:26px}
+.item .num{color:#c4bfff}.item h3{font-size:27px;margin:12px 0}
+.tag{display:inline-block;color:#dddafa;background:#383b5c;padding:2px 10px;margin:3px 6px 16px 0;border-radius:6px;font-size:14px}
+dl{margin:0}dt{font-weight:600}dd{margin:0}
+.fields>div{display:grid;grid-template-columns:32% 1fr;gap:12px;padding:10px 0;border-top:1px solid #ffffff30;font-size:15px}
+.fields dt{font-weight:400;color:#c8cadf}
+.notes>div{padding:14px 0;border-bottom:1px solid var(--line)}
+.notes>div:first-child{padding-top:0}.notes dd{font-size:15px;color:var(--muted);margin-top:3px}
+#action .grid{margin-top:22px;grid-template-columns: .88fr 1.12fr}
+.task{border-left:2px solid #cac6ed;margin:18px 0 0 9px;padding-left:23px}
+.task button{position:relative;text-align:left;width:100%;margin:5px 0;padding:13px 16px;font-size:16px;font-weight:500}
+.task button:before{content:"";position:absolute;left:-31px;top:calc(50% - 6px);width:12px;height:12px;border-radius:50%;background:#c4c0e5;outline:4px solid var(--paper)}
+.task [aria-pressed=true]{border-color:var(--accent);background:var(--lilac);color:var(--accent);font-weight:bold}
+.task [aria-pressed=true]:before{background:var(--accent)}
+.task .num{margin-right:10px}
+#actionInfo{padding:22px 25px}
+#actionInfo dt{font:600 13px/1.6 ui-monospace,monospace;color:var(--accent)}
+#actionInfo dd{margin:2px 0 10px;white-space:pre-line}#actionInfo dd:last-child{margin:0;color:var(--green);font-weight:600}
+.two{display:grid;grid-template-columns:1.1fr 1fr;gap:20px}
+.two .panel{height:100%}
+.history{display:grid;grid-template-columns:repeat(5,1fr);margin:25px 0 12px;gap:4px}
+.history>div{text-align:center;font-size:14px;color:var(--muted);position:relative}
+.history>div:not(:last-child):after{content:"→";position:absolute;right:-10px;top:21px;font-size:18px}
+.history b{display:block;color:var(--ink);font:600 clamp(14px,1.4vw,18px)/2 ui-monospace,monospace}
+.history .undo{border-radius:9px;background:var(--mint)}
+.panel p{margin-top:10px;font-size:15px}
+svg{display:block;max-width:100%;height:auto}
+.graph{width:100%;margin-top:18px;font:600 16px system-ui}
+details{border-top:1px solid var(--line);padding:0 2px}
+summary{list-style:none;display:grid;align-items:center;grid-template-columns:72px 1fr auto;gap:12px;padding:17px 0;font-size:17px;font-weight:600}
+summary::-webkit-details-marker{display:none}summary:after{content:"+";font:400 24px/1 system-ui;color:var(--accent)}
+details[open] summary:after{content:"−"}summary:hover,details[open] summary{color:var(--accent)}
+.copy{padding:0 30px 20px 84px;max-width:1000px}
+.copy p{margin:0 0 12px}table{border-collapse:collapse;width:100%;margin:16px 0;font-size:14px}th,td{padding:9px;text-align:left;border:1px solid var(--line);vertical-align:top}th{background:var(--lilac)}
+footer{padding:28px 0 56px;font-size:14px;color:var(--muted)}footer a{color:var(--accent)}
+#pager,.printOnly{display:none}
+@media screen{
+body.show section{display:none}
+body.show section.current{display:block;border:0;padding:clamp(25px,5vh,55px) 0 115px}
+.show #pager{position:fixed;bottom:0;left:0;right:0;border-top:1px solid var(--line);display:block;background:white;padding:10px 0;z-index:6}
+.show footer{display:none}
+body.show #story{padding:30px 0 80px}
+@media(min-width:981px) and (max-height:810px){
+body.show section.current,body.show #story{padding:20px 0 74px}
+.show .intro{margin:9px 0 18px;max-width:1000px}
+.show .example{padding:12px 16px;margin-top:16px}
+.show .eyebrow{margin-bottom:8px}
+.show .notes>div{padding:9px 0}
+.show .stage{padding:18px 24px}
+.show .schedule{height:280px}
+.show .copy{padding-bottom:8px}
+.show summary{padding:10px 0}
+.show #actionInfo{padding:15px 22px}
+.show #actionInfo dd{margin-bottom:6px}
+.show #action .grid{margin-top:15px}
+}
+}
+@media(max-width:980px){
+header .wrap{flex-wrap:wrap;gap:0;padding-top:12px}nav{order:3;width:100%;justify-content:space-between;gap:5px}nav a{padding:10px 0 7px}
+section{scroll-margin-top:110px}.stage{padding:15px}.sheet{padding:18px}.hero{gap:3%}.layer{gap:8px}.layer article{padding:18px 12px}.two{grid-template-columns:1fr}.graph{max-width:480px;margin:auto}
+}
+@media(max-width:760px){
+.wrap{width:92%}.brand{font-size:16px}button{padding:7px 11px}nav{font-size:13px}
+.grid,.layer,#action .grid{grid-template-columns:1fr;gap:18px}section,#story{padding:40px 0}
+.layer .link{display:flex;gap:12px;align-items:center;justify-content:center}.link b{transform:rotate(90deg)}
+.layer article{padding:18px}.convo{min-height:0;margin:18px 0 6px}
+.panel,.item{padding:18px}.slot{padding:0 6px;font-size:14px}.slot small{font-size:11px}.sheet{padding:14px}.stage{padding:12px}.schedule{margin-left:47px}.axis{left:-47px;font-size:12px}
+.actions{gap:6px}.switch button{padding:7px 10px}#pager .hint{display:none}
+summary{font-size:15px;grid-template-columns:56px 1fr auto;gap:8px}.num{font-size:12px}.copy{padding:0 0 15px;font-size:15px}th,td{padding:6px 3px;font-size:12px;overflow-wrap:anywhere}
+#records .row{flex-wrap:wrap}footer .row{flex-wrap:wrap}.history>div{font-size:12px}.history>div:not(:last-child):after{font-size:12px;right:-7px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{
+@page{margin:14mm}
+body{font-size:10pt;background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.wrap{width:100%}header,footer,button,nav,#pager,.interactive,.task,.hint{display:none!important}
+.printOnly{display:block}section,#story{break-before:page;padding:0;border:0}#story{break-before:auto}.hero{display:block}.stage{margin-top:25px}.stage figcaption{display:none}
+#action .grid{display:block}#actionInfo{display:none}.layer{display:block}.layer article{padding:15px}.link b{display:none}
+.two{display:block}.two .panel{margin:14px 0;height:auto}.graph{max-width:420px;margin:auto}
+.copy{padding:0 0 8px}.copy p,.intro,.panel p,.notes dd{font-size:10pt}summary{break-after:avoid}tr,p,figure,.panel{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<header><div class="wrap row">
+<a href="#story" class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="3" width="30" height="28" rx="7" fill="#5141c5"/><path d="M9 2v6m14-6v6M6 12h20M10 21l4 4 8-9" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Calendar Agent</a>
+<nav aria-label="章节"><a href="#story">改期示例</a><a href="#boundary">架构</a><a href="#model">领域模型</a><a href="#action">动作</a><a href="#past">历史</a><a href="#records">决策记录</a></nav>
+<button id="present" class="primary" aria-pressed="false">▷　演示模式</button>
+</div></header>
+<main class="wrap">
+<section id="story" class="current">
+<div class="grid hero">
+<div>
+<div class="eyebrow">01 / 06　·　设计演示</div>
+<h1>日程智能体<span>领域模型与架构决策</span></h1>
+<p class="intro">一次改期，三轮对话。看助手如何找到正确的会议、预览时间冲突，并只记录真正发生的变化。</p>
+<div class="switch interactive" role="group" aria-label="改期对话轮次">
+<button aria-pressed="true">1　找会议</button><button aria-pressed="false">2　看冲突</button><button aria-pressed="false">3　改时间</button>
+</div>
+<div class="convo interactive" aria-live="polite"><b id="userLine"></b><p id="agentLine"></p></div>
+<div class="printOnly" id="transcript"></div>
+</div>
+<figure class="stage" data-step="0">
+<div class="sheet">
+<div class="row"><strong>明天 · 下午</strong><span class="status" id="status"></span></div>
+<div class="schedule">
+<span class="axis" style="top:0">15:00</span><span class="axis" style="top:20%">15:30</span><span class="axis" style="top:40%">16:00</span><span class="axis" style="top:60%">16:30</span><span class="axis" style="top:80%">17:00</span>
+<div class="slot" id="review"><b>产品评审 · 老王</b><small id="period"></small></div>
+<div class="slot" id="interview"><b>面试</b><small>16:30–17:00</small></div>
+<div class="slot" id="weekly"><b>项目例会 · 老王</b><small>17:00–17:30</small></div>
+</div>
+<div id="timelineNote"></div>
+</div>
+<figcaption>示例日历 · 选择对话轮次查看变化，不连接真实日历</figcaption>
+</figure>
+</div>
+</section>
+<section id="boundary">
+<div class="eyebrow">02 / 06　·　概念架构</div>
+<h2>谁来判断，谁来核实？</h2>
+<p class="intro">用户说“那个会”时，助手需要结合上下文判断指代。两场会议重叠多久、日程是否真的改过，则要回到日程事实。</p>
+<div class="layer">
+<article><div class="num">01　Calendar Agent</div><h3>理解与决策</h3><p>理解请求和偏好，判断是否需要追问。比较可选方案，用自然语言解释影响。</p></article>
+<div class="link">查询与动作<b>⇄</b>信息与变化</div>
+<article><div class="num">02　Calendar Service</div><h3>日程领域能力</h3><p>查找候选与空闲时段，核对重叠区间，预览调整。执行确定的动作，返回实际变化。</p></article>
+<div class="link">读取与更新<b>⇄</b>状态与历史</div>
+<article><div class="num">03　Domain State</div><h3>当前安排与历史</h3><p>事项、人物、标签和偏好描述当前安排。已完成的动作保留每次操作的输入、输出与变化。</p></article>
+</div>
+<div class="example"><strong>用第一章的例子检验边界。</strong> 日程服务算出 16:30–17:00 重叠了半小时。助手把影响告诉用户。用户改为推迟半小时后，助手再核对新的时段。重叠是事实，能否接受重叠取决于用户意图。</div>
+<p class="hint" style="margin-top:16px">图中划分的是业务职责。工具协议、存储方式和部署结构尚未确定。</p>
+</section>
+<section id="model">
+<div class="eyebrow">03 / 06　·　领域模型</div>
+<h2>同一件事，可以有多种安排</h2>
+<p class="intro">“写周报”从一项待办逐步变成有时间、有提醒的安排。它始终是同一个 CalendarItem，新增的信息逐步补全它的属性。</p>
+<div class="grid">
+<article class="item">
+<div class="num">CalendarItem　/　#042</div><h3>写周报</h3>
+<span class="tag">工作</span><span class="tag">项目 A</span>
+<dl class="fields">
+<div><dt>初次记录</dt><dd>有空写一下周报</dd></div>
+<div><dt>截止约束</dt><dd>周五下班前完成</dd></div>
+<div><dt>时间安排</dt><dd>周五 15:00–16:00</dd></div>
+<div><dt>提醒</dt><dd>开始前 10 分钟</dd></div>
+<div><dt>重复规则</dt><dd>每周五，本周起</dd></div>
+</dl></article>
+<dl class="notes">
+<div><dt>实体有身份，标签可以并存</dt><dd>老王改名，参会关系仍然成立。工作和项目 A 都可以用来检索同一事项。时长、忙闲和提醒由具体属性决定。</dd></div>
+<div><dt>时间可以不完整</dt><dd>“周五下午写”保留模糊时段，“周五下午找一小时”表达范围和所需时长。“周五前写完”只指定截止约束。</dd></div>
+<div><dt>一次要求和长期偏好分开</dt><dd>“这次留一小时”只改变这一项。“以后写周报默认一小时”改变偏好。助手应能解释时长是用户指定还是默认补全。</dd></div>
+<div><dt>重复系列允许单次例外</dt><dd>下周改到周四，仍然属于原来周五的那一次。农历重复需要保留历法，闰月或缺失日期的处理规则待定。</dd></div>
+</dl>
+</div>
+</section>
+<section id="action">
+<div class="eyebrow">04 / 06　·　Operation 与 Action</div>
+<h2>一次任务，三个动作，两处变化</h2>
+<p class="intro">选择一个动作，分别查看它返回的信息和真正改变的属性。查询可以先完成，用户仍能修改尚未执行的改期计划。</p>
+<div class="grid">
+<div>
+<h3>Operation　调整产品评审时间</h3>
+<div class="task" role="group" aria-label="查看动作属性">
+<button aria-pressed="false"><span class="num">A1</span>搜索候选会议</button>
+<button aria-pressed="false"><span class="num">A2</span>预览推迟一小时</button>
+<button aria-pressed="true"><span class="num">A3</span>执行推迟半小时</button>
+</div></div>
+<dl class="panel" id="actionInfo" aria-live="polite">
+<dt>Inputs · 输入</dt><dd></dd><dt>Parameters · 参数</dt><dd></dd><dt>Outputs · 返回的信息</dt><dd></dd><dt>Mutations · 实际变化</dt><dd></dd>
+</dl>
+</div>
+<div class="printOnly" id="actionPrint"></div>
+<div class="example"><strong>Planned → Done</strong>　执行前，用户可以把“一小时”改为“半小时”。预览过的四点方案只出现在 A2 的输出中。A3 完成后，操作事实固定下来。之后再改主意会产生新动作。</div>
+</section>
+<section id="past">
+<div class="eyebrow">05 / 06　·　历史与来源</div>
+<h2>按顺序记录动作，沿关系追溯来源</h2>
+<p class="intro">“刚才做了什么”和“这项安排从哪里来”是两种不同的问题。撤销记录按执行顺序读，来源图从最后一项沿箭头反向追溯。</p>
+<div class="two">
+<figure class="panel"><h3>撤销也会留下一条记录</h3>
+<div class="history">
+<div><span class="num">A1</span><b>15:00</b>创建</div>
+<div><span class="num">A2</span><b>16:00</b>推迟</div>
+<div><span class="num">A3</span><b>17:00</b>推迟</div>
+<div class="undo"><span class="num">A4</span><b>16:00</b>撤销 A3</div>
+<div><span class="num">A5</span><b>14:00</b>提前</div>
+</div>
+<p>两次 16:00 的时间值相同，来由不同。A2 推迟了一小时，A4 抵消了 A3。完整历史仍能解释为什么曾经出现过 17:00。</p>
+</figure>
+<figure class="panel"><h3>拆分和合并保留来源</h3>
+<svg class="graph" viewBox="0 0 460 150" role="img" aria-label="事项 A 拆分为 B 和 C，C 再与 D 合并成 E">
+<defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#6b6f96"/></marker></defs>
+<g fill="none" stroke="#6b6f96" stroke-width="2" marker-end="url(#tip)">
+<path d="M49 52H85"/><path d="M158 52H176V24H209"/><path d="M158 52H176V75H209"/><path d="M256 75H279V100H303"/><path d="M256 126H279V100H303"/><path d="M375 100H411"/></g>
+<g fill="#efedff" stroke="#afa6eb"><rect x="3" y="32" width="46" height="40" rx="7"/><rect x="210" y="4" width="46" height="40" rx="7"/><rect x="210" y="55" width="46" height="40" rx="7"/><rect x="210" y="106" width="46" height="40" rx="7"/><rect x="412" y="80" width="46" height="40" rx="7"/></g>
+<g text-anchor="middle" fill="#382891"><text x="26" y="58">A</text><text x="233" y="30">B</text><text x="233" y="81">C</text><text x="233" y="132">D</text><text x="435" y="106">E</text>
+<rect x="86" y="32" width="72" height="40" rx="20" fill="#5141c5"/><rect x="304" y="80" width="71" height="40" rx="20" fill="#5141c5"/>
+<text x="122" y="58" fill="white">拆分</text><text x="340" y="106" fill="white">合并</text></g>
+</svg>
+<figcaption>E 的直接来源是 C 和 D。沿着 C 继续追溯，还能找到 A。</figcaption>
+</figure>
+</div>
+<div class="example"><strong>恢复旧状态与撤销动作有区别。</strong> 一次改期同时把地点从 A 改到 B，后来又单独改到 C。撤销第一次操作时，直接恢复旧状态会覆盖后一次地点修改。遇到这类冲突如何处理，仍待决定。</div>
+</section>
+<section id="records">
+<div class="eyebrow">06 / 06　·　ADR</div>
+<div class="row"><h2>八项领域设计决策</h2><button id="expand">全部展开</button></div>
+<p class="intro">每条记录都保留了当时的问题、选择与取舍。标明“待定”的内容仍可讨论。这里描述的是领域设计，实际交付范围另行确定。</p>
+<details><summary><span class="num">ADR-01</span>统一日程事项，以多标签和可组合属性表达差异</summary><div class="copy">
+<p><strong>问题。</strong> 如果把会议、待办、提醒设为互斥类型，用户先说“有空写周报”，再补充“周五三点留一小时，提前十分钟提醒我”，同一件事就要不断改变类型，甚至拆成多个对象。</p>
+<p><strong>决定。</strong> 保持同一个 CalendarItem，逐步补充时间安排和提醒。用“工作”“评审”“项目 A”等多标签表达业务含义。是否需要完成、何时提醒、是否占用时间由各自的属性表达。同一事项可以同时出现在日历、待办和提醒列表里。</p>
+<p><strong>取舍。</strong> 类型边界不再妨碍事项演化，但单凭“会议”标签无法推断时长或忙闲。此类默认值由偏好补充。标签是否需要像人物一样独立改名、合并，留待出现相关需求时决定。</p>
+</div></details>
+<details><summary><span class="num">ADR-02</span>区分实体身份、自然语言引用和操作目标</summary><div class="copy">
+<p><strong>问题。</strong> 名称会变，也可能重名。一句话提及的人物或事项未必需要修改。同一属性还可能同时承担定位和修改两种作用。</p>
+<p><strong>决定。</strong> 实体身份独立于属性。引用可以先保留候选，待信息充分后再确定操作目标。允许记录尚未确定的安排，但修改已有实体时不能把尚未消歧的候选当作确定目标。</p>
+<table>
+<tr><th>用户表达</th><th>定位依据</th><th>实际影响</th></tr>
+<tr><td>把老王的名字改成王总</td><td>人物引用“老王”</td><td>修改 Person 的名字，关联事项仍指向同一个人</td></tr>
+<tr><td>把明天会议里的老王换成小李</td><td>明天的会议、原参与人老王</td><td>修改事项的参与关系，两个人的身份不变</td></tr>
+<tr><td>把三点的会改到五点</td><td>原开始时间三点</td><td>设置新的开始时间五点</td></tr>
+</table>
+<p><strong>取舍。</strong> 事项可以缺少细节。是否追问取决于当前任务。“下周和老王聊项目”足以记下一项安排，却不足以判断它是否占用周二三点。具体候选排序和消歧策略待定。</p>
+</div></details>
+<details><summary><span class="num">ADR-03</span>时间采用值对象，保留模糊程度和语义</summary><div class="copy">
+<p><strong>问题。</strong> 将所有时间都补成精确的起止时刻，会把未知信息误当成已确定的安排。给每个时间另设身份，也没有解决这个问题。</p>
+<p><strong>决定。</strong> 时间通过 TimeSpec 表达，通常无需独立身份。支持无时间的待办、只有开始时间的会议、全天或跨天安排、模糊时段、固定时长及相对时间。截止时间、实际占用和提醒分别表达。相对日期以用户作出该表达时的时间为基准，跨午夜澄清不改变原来的“明天”。</p>
+<table>
+<tr><th>用户表达</th><th>应保留的语义</th></tr>
+<tr><td>明天下午开会</td><td>大致时段已知，具体开始时间和时长未知</td></tr>
+<tr><td>明天下午都要开会</td><td>整个下午被占用</td></tr>
+<tr><td>明天下午找一小时开会</td><td>搜索范围是下午，所需时长为一小时，尚未确定具体时段</td></tr>
+<tr><td>周五之前写完周报</td><td>有截止约束，并未指定哪段时间写</td></tr>
+<tr><td>开会前十分钟提醒我</td><td>提醒相对于会议开始时间，会议改期后仍保持该关系</td></tr>
+</table>
+<p><strong>取舍。</strong> 系统可以判断确定重叠、可能重叠、确定不重叠或信息不足。时间重叠是否构成冲突还取决于忙闲占用及用户意图。提醒喝水和开会可以同时发生。允许有冲突的安排，明确提示影响，不能静默覆盖原事项。是否必须先确认、模糊时段的具体边界均待定。</p>
+<p><strong>来源与偏好。</strong> “这次开半小时”只影响当前事项，“以后开会默认半小时”改变长期偏好。偏好还可以带条件，如“和老王开会默认在会议室 A”，也可以表达“尽量别排在上午”等倾向。用户指定、偏好补全、系统默认和推断应可区分。来源说明的是某个值如何确定，也适用于地点、标签等属性。若需追溯，可随相应 Mutation 记录，具体记录范围待定。</p>
+</div></details>
+<details><summary><span class="num">ADR-04</span>分开表达重复系列、单次实例和例外</summary><div class="copy">
+<p><strong>问题。</strong> “每周一开例会”和“下周的例会改到周二”需要同时成立。只改系列会影响其他周，只保留独立事项又会丢失共同规律。</p>
+<p><strong>决定。</strong> 用系列的公共安排和重复规则描述规律，用实例表达某一次，用例外表达单次取消或改期。改到周二后，它仍是原定周一的那次例会。编辑时区分仅本次、本次及以后、整个系列。</p>
+<p>重复规则可表达历法、起点、频率、间隔、星期或月日限制、截止日期或次数。每季度可表达为每三个月。每年农历八月十五应保留农历语义，不能沿用第一年转换得到的公历月日。</p>
+<p><strong>取舍。</strong> 规则易于表达长期安排，但缺失日期需要额外政策。例如每月 31 日、农历某月三十以及闰月生日，可能涉及跳过、提前或顺延，尚未统一决定。农历和复杂例外属于模型考虑范围，Demo 支持范围待定。</p>
+<p>另需区分两种相似表达。“每周健身两次”是周期性目标，尚未指定具体两次安排。用户再次添加一条相同会议则是疑似重复创建，应提示并允许用户明确保留两条。</p>
+</div></details>
+<details><summary><span class="num">ADR-05</span>以 Action 为一等公民，保留实际变化</summary><div class="copy">
+<p><strong>问题。</strong> “推迟一小时”和“改到四点”可能产生相同的时间变化。单看新旧值无法还原动作语义。只保留动作描述，又无法精确解释哪些属性实际改变了。</p>
+<p><strong>决定。</strong> 借用谓词与论元的思路，由动作语义决定参与对象、角色和输出。Action 有独立身份，可作为撤销等后续动作的目标。它直接记录返回的信息 <code>Outputs</code> 和实际变化集合 <code>Mutations</code>。两者都依附于动作，没有独立的生命周期，因此无需再用一个领域对象将它们包起来。</p>
+<table>
+<tr><th>动作</th><th>参与对象与参数</th><th>Outputs</th><th>Mutations</th></tr>
+<tr><td>检查冲突</td><td>目标事项、拟调整的时段</td><td>重叠事项和区间</td><td>空</td></tr>
+<tr><td>改期</td><td>目标事项、相对偏移或目标时间</td><td>更新后的事项</td><td>实际改变的时间属性及其前后值</td></tr>
+<tr><td>拆分</td><td>原事项、拆分方式</td><td>派生出的多项安排</td><td>创建新事项、更新原事项状态</td></tr>
+<tr><td>合并</td><td>多个来源事项、合并要求</td><td>合并后的安排</td><td>创建合并事项、更新来源事项状态</td></tr>
+<tr><td>撤销</td><td>历史动作或任务、撤销范围</td><td>补偿后的事项</td><td>本次实际抵消的变化</td></tr>
+</table>
+<p>例如，把 A 拆成 B 和 C，再把 C 与 D 合并成 E。沿图中箭头反向追溯，可以看出 E 的直接来源是 C 和 D，而 C 又来自 A。</p>
+<p><strong>取舍。</strong> 一个动作可影响多个实体，同一个属性也可能被连续修改。动作与变化都保留，才能区分“一次改期改了两个属性”和“两次独立修改”。拆分、复制和合并的来源可从动作的输入输出追溯。仍然生效的参与关系、相对提醒等，则要能从当前安排中识别。</p>
+</div></details>
+<details><summary><span class="num">ADR-06</span>查询也是 Action，信息本身就是结果</summary><div class="copy">
+<p><strong>问题。</strong> 如果只有改变日程的行为才算动作，就难以描述“我最近经常推迟哪些事”或“下周哪天最适合休假”这样的核心任务。</p>
+<p><strong>决定。</strong> 检索、统计、比较、冲突检查、查找空闲时段和预览都属于 Action。这些动作的 <code>Outputs</code> 可以是候选、统计值、空闲区间或预期影响，<code>Mutations</code> 为空。助手根据用户问题收集这些信息，形成有依据的回答，也可以据此继续规划。</p>
+<p><strong>取舍。</strong> 没有变化不能用来判定动作失败。查询可能成功，写入也可能因目标值与原值相同而无需改变。预览中的差异只是假设结果，不计入已发生的 Mutation。领域动作与每一步工具调用也不必一一对应。</p>
+</div></details>
+<details><summary><span class="num">ADR-07</span>以 Operation 组织动作，执行前可修订</summary><div class="copy">
+<p><strong>问题。</strong> 按发言逐条划分批次会把追问与原请求割裂。按实体或字段划分，又会把“把明天下午所有会议推迟一小时”拆成多次用户任务。</p>
+<p><strong>决定。</strong> 默认以一次请求为起点，澄清、补充、确认和执行前的改口可共同完成同一个 Operation。计划由尚未执行的动作及其顺序、依赖构成。后续动作可以引用前一步的结果，例如“拆成两场，再把第二场挪到下周”。</p>
+<table>
+<tr><th>状态</th><th>Action</th><th>Operation</th></tr>
+<tr><td>Planned</td><td>可修改参数、替换或放弃</td><td>可以调整动作组合，等待补充或确认</td></tr>
+<tr><td>Done</td><td>执行事实及结果不可改写</td><td>任务已完成，后续改口通过新任务处理</td></tr>
+</table>
+<p>查询可以先完成，为尚在规划中的任务提供依据。已经完成的查询保留原结果，条件变化时重新查询。待执行的写入动作按任务组织、共同预览和提交。纯查询任务无需写入即可完成。</p>
+<p>开头的例子中，用户把“一小时”改成“半小时”时，冲突检查已经完成，改期动作还可以编辑。</p>
+<p><strong>取舍。</strong> 借鉴 Git 的暂存、差异预览和提交，但不另设 Plan、Stage、Commit、Push 或 Frozen 等领域对象或状态。Done 已包含不可改写的约束。一句话包含多个互不依赖的目标时如何拆批，以及部分目标无法完成时如何处理，仍待决定。</p>
+</div></details>
+<details><summary><span class="num">ADR-08</span>按执行顺序保留历史，通过新动作撤销</summary><div class="copy">
+<p><strong>问题。</strong> 只保留最新值会失去解释和恢复能力。完整版本树能表达分支，却引入了当前任务尚不需要的分支管理和合并语义。</p>
+<p><strong>决定。</strong> 保留实体当前状态。Demo 按执行顺序追加并完整保留所有已完成的领域 Action，包括每个动作的 <code>Outputs</code> 和 <code>Mutations</code>。线性顺序来自记录方式，单靠不可变性并不能保证线性。撤销通过新的补偿动作表达，原动作仍然存在。</p>
+<table>
+<tr><th>顺序</th><th>动作</th><th>开始时间的变化</th></tr>
+<tr><td>A1</td><td>创建会议</td><td>未存在 → 15:00</td></tr>
+<tr><td>A2</td><td>推迟一小时</td><td>15:00 → 16:00</td></tr>
+<tr><td>A3</td><td>再推迟一小时</td><td>16:00 → 17:00</td></tr>
+<tr><td>A4</td><td>撤销 A3</td><td>17:00 → 16:00</td></tr>
+<tr><td>A5</td><td>提前两小时</td><td>16:00 → 14:00</td></tr>
+</table>
+<p>两次四点具有相同的时间值，却有不同的历史位置。恢复过去某一刻的状态与抵消某个动作也有区别。若一次动作同时改了时间和地点，后来另一动作又改了地点，撤销前者时应识别后续修改，避免无意覆盖。如何处理这类冲突待定。</p>
+<p><strong>取舍。</strong> 历史状态可依据完整变化记录推导，暂不引入独立的 Version 实体。动作之间的撤销引用和实体之间的派生关系可以形成非线性结构。重建具体编辑分支还需要保留基于哪个历史状态继续编辑等信息，不能仅凭相同的值推断分支。</p>
+<p>历史也支持区分“日程何时发生”和“用户当时知道什么”。例如“上周五时，我原计划这周做什么”需要先回到上周五所知的安排，再按本周的日程时间筛选。</p>
+</div></details>
+</section>
+</main>
+<footer><div class="wrap row"><span>Calendar Agent　/　领域建模阶段 · 离线设计演示</span><div class="actions"><button id="print">打印 / 存为 PDF</button><a href="#story">返回开头 ↑</a></div></div></footer>
+<div id="pager"><div class="wrap row"><span class="mono" id="counter"></span><span class="hint">← → 切换章节　·　Esc 退出演示</span><div class="actions"><button id="prev">← 上一章</button><button id="next" class="primary">下一章 →</button></div></div></div>
+<script>
+const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+const rounds=[
+ ['把明天下午和老王的会推迟一小时。','下午有两场和老王的会，三点的产品评审和五点的项目例会。你想改哪场？','找到两场','15:00–16:00','两场会议都匹配，等待用户选定。'],
+ ['产品评审。先看看推迟以后有没有冲突。','推迟后是四点到五点，和四点半开始的面试重叠半小时。还没改动日程。','仅预览','16:00–17:00','16:30–17:00 重叠半小时，原安排仍是 15:00。'],
+ ['那就只推迟半小时。','已将产品评审改到三点半至四点半，地点和参与人不变。','示例已改期','15:30–16:30','评审结束时面试刚好开始，两者没有重叠。']
+];
+const actions=[
+ ['老王、明天下午的日程','查找老王参与的会议','15:00 产品评审、17:00 项目例会','空 · 没有改动日程'],
+ ['产品评审、已有安排','假设产品评审推迟 1 小时','与面试重叠 30 分钟（16:30–17:00）','空 · 预览只描述假设'],
+ ['产品评审','推迟 30 分钟','更新后的产品评审（15:30–16:30）','开始时间　15:00 → 15:30\n结束时间　16:00 → 16:30']
+];
+function choose(group,index,render){
+ const buttons=all(group+' button');
+ function select(i){buttons.forEach((b,n)=>b.setAttribute('aria-pressed',n===i));render(i)}
+ buttons.forEach((b,i)=>b.onclick=()=>select(i));select(index)
+}
+choose('.switch',0,i=>{
+ $('.stage').dataset.step=i;
+ ['#userLine','#agentLine','#status','#period','#timelineNote'].forEach((s,j)=>$(s).textContent=rounds[i][j]);
+});
+choose('.task',2,i=>all('#actionInfo dd').forEach((el,j)=>el.textContent=actions[i][j]));
+rounds.forEach(r=>$('#transcript').insertAdjacentHTML('beforeend','<strong>'+r[0]+'</strong><p>'+r[1]+'</p>'));
+actions.forEach((a,i)=>$('#actionPrint').insertAdjacentHTML('beforeend','<h3>'+all('.task button')[i].textContent+'</h3><p>'+a.join(' · ')+'</p>'));
+const sections=all('main section'),links=all('nav a'),present=$('#present');
+let page=0,show=false;
+function mark(n){
+ page=n;
+ links.forEach((link,i)=>{if(n===i)link.setAttribute('aria-current','location');else link.removeAttribute('aria-current')});
+ sections.forEach((s,i)=>s.classList.toggle('current',n===i));
+ $('#counter').textContent='0'+(n+1)+' / 06';
+ $('#prev').disabled=n===0;
+ $('#next').textContent=n===5?'结束演示':'下一章 →';
+}
+function go(n){
+ if(n<0)return;
+ if(n>=sections.length){mode(false);return}
+ mark(n);
+ if(show)window.scrollTo(0,0);else sections[n].scrollIntoView();
+}
+function mode(on){
+ show=on;document.body.classList.toggle('show',show);
+ present.setAttribute('aria-pressed',show);present.textContent=show?'退出演示':'▷　演示模式';go(page);
+}
+function track(){
+ if(show)return;
+ const pos=sections.map(s=>s.getBoundingClientRect().top).filter(y=>y<innerHeight*.35).length;
+ mark(scrollY+innerHeight>=document.documentElement.scrollHeight-2?5:Math.max(0,pos-1))
+}
+window.addEventListener('scroll',track,{passive:true});window.addEventListener('resize',track);track();
+all('a[href^="#"]').forEach(a=>a.onclick=e=>{if(show){e.preventDefault();go(sections.indexOf($(a.hash)))}});
+present.onclick=()=>mode(!show);
+$('#prev').onclick=()=>go(page-1);$('#next').onclick=()=>go(page+1);
+document.addEventListener('keydown',e=>{
+ if(!show||e.metaKey||e.altKey||e.ctrlKey)return;
+ if(e.key==='Escape')mode(false);
+ if(e.key==='ArrowRight')go(page+1);
+ if(e.key==='ArrowLeft')go(page-1);
+});
+const records=all('details'),toggle=$('#expand');
+function label(){toggle.textContent=records.every(d=>d.open)?'全部收起':'全部展开'}
+records.forEach(d=>d.ontoggle=label);
+toggle.onclick=()=>{const open=!records.every(d=>d.open);records.forEach(d=>d.open=open);label()};
+let before;
+window.onbeforeprint=()=>{before=records.map(d=>d.open);records.forEach(d=>d.open=true)};
+window.onafterprint=()=>{if(before)records.forEach((d,i)=>d.open=before[i])};
+$('#print').onclick=()=>window.print();
+</script>
+</body>
+</html>
