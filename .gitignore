@@ -2,3 +2,8 @@
 __pycache__/
 *.py[cod]
 .env
+.DS_Store
+.env.*
+!.env.example
+/config/local.*
+/data/
