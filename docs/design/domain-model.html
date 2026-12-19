@@ -185,14 +185,14 @@ body{font-size:10pt;background:white;print-color-adjust:exact;-webkit-print-colo
 <h2>谁来判断，谁来核实？</h2>
 <p class="intro">用户说“那个会”时，助手需要结合上下文判断指代。两场会议重叠多久、日程是否真的改过，则要回到日程事实。</p>
 <div class="layer">
-<article><div class="num">01　Calendar Agent</div><h3>理解与决策</h3><p>理解请求和偏好，判断是否需要追问。比较可选方案，用自然语言解释影响。</p></article>
+<article><div class="num">01　Calendar Agent</div><h3>理解与决策</h3><p>Skill 指导助手结合用户授权、偏好和误判代价自主安排。只在需要用户决定时追问。</p></article>
 <div class="link">查询与动作<b>⇄</b>信息与变化</div>
 <article><div class="num">02　Calendar Service</div><h3>日程领域能力</h3><p>查找候选与空闲时段，核对重叠区间，预览调整。执行确定的动作，返回实际变化。</p></article>
 <div class="link">读取与更新<b>⇄</b>状态与历史</div>
 <article><div class="num">03　Domain State</div><h3>当前安排与历史</h3><p>事项、人物、标签和偏好描述当前安排。已完成的动作保留每次操作的输入、输出与变化。</p></article>
 </div>
 <div class="example"><strong>用第一章的例子检验边界。</strong> 日程服务算出 16:30–17:00 重叠了半小时。助手把影响告诉用户。用户改为推迟半小时后，助手再核对新的时段。重叠是事实，能否接受重叠取决于用户意图。</div>
-<p class="hint" style="margin-top:16px">图中划分的是业务职责。工具协议、存储方式和部署结构尚未确定。</p>
+<p class="hint" style="margin-top:16px">用户说“先看看”，助手只报告影响。用户说“找一小时写周报”，助手可以自行比较空档，安排后只说“已安排在明天 14:00–15:00 写周报。”</p>
 </section>
 <section id="model">
 <div class="eyebrow">03 / 06　·　领域模型</div>
@@ -285,6 +285,7 @@ body{font-size:10pt;background:white;print-color-adjust:exact;-webkit-print-colo
 <tr><td>把三点的会改到五点</td><td>原开始时间三点</td><td>设置新的开始时间五点</td></tr>
 </table>
 <p><strong>取舍。</strong> 事项可以缺少细节。是否追问取决于当前任务。“下周和老王聊项目”足以记下一项安排，却不足以判断它是否占用周二三点。具体候选排序和消歧策略待定。</p>
+<p>同样是两个候选，是否追问取决于用户委托了什么。“把和老王的会推迟一小时”需要找到用户指的那场会，结合上下文仍分不清时，只问是哪一场。“明天下午找一小时写周报”已经把选时段交给助手，有两个合适的空档也可以自行选定。</p>
 </div></details>
 <details><summary><span class="num">ADR-03</span>时间采用值对象，保留模糊程度和语义</summary><div class="copy">
 <p><strong>问题。</strong> 将所有时间都补成精确的起止时刻，会把未知信息误当成已确定的安排。给每个时间另设身份，也没有解决这个问题。</p>
@@ -297,7 +298,7 @@ body{font-size:10pt;background:white;print-color-adjust:exact;-webkit-print-colo
 <tr><td>周五之前写完周报</td><td>有截止约束，并未指定哪段时间写</td></tr>
 <tr><td>开会前十分钟提醒我</td><td>提醒相对于会议开始时间，会议改期后仍保持该关系</td></tr>
 </table>
-<p><strong>取舍。</strong> 系统可以判断确定重叠、可能重叠、确定不重叠或信息不足。时间重叠是否构成冲突还取决于忙闲占用及用户意图。提醒喝水和开会可以同时发生。允许有冲突的安排，明确提示影响，不能静默覆盖原事项。是否必须先确认、模糊时段的具体边界均待定。</p>
+<p><strong>取舍。</strong> 系统可以判断确定重叠、可能重叠、确定不重叠或信息不足。时间重叠是否构成冲突还取决于忙闲占用及用户意图。提醒喝水和开会可以同时发生。允许有冲突的安排，明确提示影响，不能静默覆盖原事项。助手结合用户授权和影响判断是否需要确认。模糊时段的具体边界待定。</p>
 <p><strong>来源与偏好。</strong> “这次开半小时”只影响当前事项，“以后开会默认半小时”改变长期偏好。偏好还可以带条件，如“和老王开会默认在会议室 A”，也可以表达“尽量别排在上午”等倾向。用户指定、偏好补全、系统默认和推断应可区分。来源说明的是某个值如何确定，也适用于地点、标签等属性。若需追溯，可随相应 Mutation 记录，具体记录范围待定。</p>
 </div></details>
 <details><summary><span class="num">ADR-04</span>分开表达重复系列、单次实例和例外</summary><div class="copy">
@@ -325,6 +326,7 @@ body{font-size:10pt;background:white;print-color-adjust:exact;-webkit-print-colo
 <p><strong>问题。</strong> 如果只有改变日程的行为才算动作，就难以描述“我最近经常推迟哪些事”或“下周哪天最适合休假”这样的核心任务。</p>
 <p><strong>决定。</strong> 检索、统计、比较、冲突检查、查找空闲时段和预览都属于 Action。这些动作的 <code>Outputs</code> 可以是候选、统计值、空闲区间或预期影响，<code>Mutations</code> 为空。助手根据用户问题收集这些信息，形成有依据的回答，也可以据此继续规划。</p>
 <p><strong>取舍。</strong> 没有变化不能用来判定动作失败。查询可能成功，写入也可能因目标值与原值相同而无需改变。预览中的差异只是假设结果，不计入已发生的 Mutation。领域动作与每一步工具调用也不必一一对应。</p>
+<p>助手可以直接比较上下文里已有的候选，也可以调用多项工具收集信息。一次工具调用也能共同评估多个动作。例如取消 14 点到 15 点的例会，再把 15 点的评审提前一小时。只看改期会发现重叠，合起来预览就能看出原来的时段已经腾空。</p>
 </div></details>
 <details><summary><span class="num">ADR-07</span>以 Operation 组织动作，执行前可修订</summary><div class="copy">
 <p><strong>问题。</strong> 按发言逐条划分批次会把追问与原请求割裂。按实体或字段划分，又会把“把明天下午所有会议推迟一小时”拆成多次用户任务。</p>
@@ -336,6 +338,7 @@ body{font-size:10pt;background:white;print-color-adjust:exact;-webkit-print-colo
 </table>
 <p>查询可以先完成，为尚在规划中的任务提供依据。已经完成的查询保留原结果，条件变化时重新查询。待执行的写入动作按任务组织、共同预览和提交。纯查询任务无需写入即可完成。</p>
 <p>开头的例子中，用户把“一小时”改成“半小时”时，冲突检查已经完成，改期动作还可以编辑。</p>
+<p>预览可以由助手在内部反复进行。用户只说“先看看”时，助手报告影响并说明尚未改动。用户已委托安排时，助手可以在授权范围内换个空档再检查。只有需要用户权衡时，才提出建议并请求确认。执行后简短说明实际结果。</p>
 <p><strong>取舍。</strong> 借鉴 Git 的暂存、差异预览和提交，但不另设 Plan、Stage、Commit、Push 或 Frozen 等领域对象或状态。Done 已包含不可改写的约束。一句话包含多个互不依赖的目标时如何拆批，以及部分目标无法完成时如何处理，仍待决定。</p>
 </div></details>
 <details><summary><span class="num">ADR-08</span>按执行顺序保留历史，通过新动作撤销</summary><div class="copy">
@@ -355,7 +358,7 @@ body{font-size:10pt;background:white;print-color-adjust:exact;-webkit-print-colo
 </div></details>
 </section>
 </main>
-<footer><div class="wrap row"><span>Calendar Agent　/　领域建模阶段 · 离线设计演示</span><div class="actions"><button id="print">打印 / 存为 PDF</button><a href="#story">返回开头 ↑</a></div></div></footer>
+<footer><div class="wrap row"><span>Calendar Agent　/　离线设计演示</span><div class="actions"><button id="print">打印 / 存为 PDF</button><a href="#story">返回开头 ↑</a></div></div></footer>
 <div id="pager"><div class="wrap row"><span class="mono" id="counter"></span><span class="hint">← → 切换章节　·　Esc 退出演示</span><div class="actions"><button id="prev">← 上一章</button><button id="next" class="primary">下一章 →</button></div></div></div>
 <script>
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
