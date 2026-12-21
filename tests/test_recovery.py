@@ -1,0 +1,127 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from unittest.mock import Mock
+from uuid import uuid4
+
+import pytest
+from langchain_core.messages import AIMessage
+
+from backend import store
+from test_web import create, query, running_client
+
+
+@pytest.fixture
+def model(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    return Mock()
+
+
+def chat(client, session, message, key=None):
+    response = client.post("/chat", json={"session": session, "message": message,
+                                          "request": key or str(uuid4())}, timeout=15)
+    response.raise_for_status()
+    return [json.loads(s[6:]) for s in response.text.splitlines() if s][-1]
+
+
+def test_interrupt_twice(model):
+    stop = Event()
+    ready = [Event(), Event()]
+
+    def reply(messages):
+        text = messages[-1].text
+        if "张小三" in text:
+            assert text == "创建一个人物\n叫张三\n不对，叫张小三"
+            return create("张小三")
+        ready[int("张三" in text)].set()
+        assert stop.wait(10)
+        return create("不应执行")
+
+    model.bind_tools.return_value.invoke.side_effect = reply
+    session = str(uuid4())
+    with running_client(model) as client, ThreadPoolExecutor() as pool:
+        try:
+            first = pool.submit(chat, client, session, "创建一个人物")
+            assert ready[0].wait(4)
+            second = pool.submit(chat, client, session, "叫张三")
+            assert ready[1].wait(4)
+            result = chat(client, session, "不对，叫张小三")
+            assert result["meta"]["merged"] == 3
+            assert first.result()["interrupted"] and second.result()["interrupted"]
+        finally:
+            stop.set()
+        rows = client.get("/sessions").json()[session]
+        assert [t["phase"] for t in rows] == ["interrupted", "interrupted", "done"]
+        assert [t["answer"] for t in rows] == [None, None, "已创建张小三（ID 1）"]
+        assert client.get("/people").json() == [{"id": 1, "name": "张小三"}]
+
+
+def test_wait_after_write(model, monkeypatch):
+    entered, release, processed = Event(), Event(), Event()
+    save = store.write
+
+    def write(*args, **kwargs):
+        entered.set()
+        assert release.wait(10)
+        return save(*args, **kwargs)
+
+    def reply(messages):
+        if len(messages) == 2:
+            return create("王明")
+        assert messages[-1].text == "刚才建了谁？\n给我 ID"
+        assert messages[-2].text == "已创建王明（ID 1）"
+        processed.set()
+        return AIMessage(content="王明 ID 1")
+
+    monkeypatch.setattr(store, "write", write)
+    model.bind_tools.return_value.invoke.side_effect = reply
+    session = str(uuid4())
+    with running_client(model) as client, ThreadPoolExecutor() as pool:
+        try:
+            first = pool.submit(chat, client, session, "创建王明")
+            assert entered.wait(5)
+            assert chat(client, session, "刚才建了谁？")["turn"]["phase"] == "queued"
+            last = chat(client, session, "给我 ID")["turn"]
+            assert last["phase"] == "queued" and not last["steps"]
+        finally:
+            release.set()
+        assert "王明" in first.result()["answer"]
+        assert processed.wait(4)
+        assert client.get(f"/turns/{last['id']}").json()["answer"] == "王明 ID 1"
+
+
+def test_form_and_chat_receipts(model):
+    model.bind_tools.return_value.invoke.side_effect = [create("老王"), create("老王")]
+    key, session, other = [str(uuid4()) for _ in range(3)]
+    with running_client(model) as client, ThreadPoolExecutor() as pool:
+        body = {"request": key, "name": " 老王 "}
+        assert client.get(f"/requests/{key}").json()["state"] == "unknown"
+        results = list(pool.map(lambda _: client.post("/people", json=body), range(6)))
+        assert {r.json()["state"] for r in results} <= {"saved", "running"}
+        assert client.post("/people", json=dict(body, name="李")).status_code == 409
+        assert chat(client, session, "创建老王", other)["meta"]["saved"]
+        chat(client, session, "创建老王", other)
+        assert client.post("/chat", json={"request": other, "session": session, "message": "李"}).status_code == 409
+        assert client.post("/people", json={"request": str(uuid4()), "name": "王总", "id": 2}).is_success
+        assert len(client.get("/people").json()) == 2
+    with running_client(model) as client:
+        assert client.get(f"/requests/{other}").json()["result"]["person"] == {"id": 2, "name": "老王"}
+        assert client.get(f"/requests/{key}").json()["result"]["person"]["id"] == 1
+        late = str(uuid4())
+        assert client.post(f"/requests/{late}/stop").json()["state"] == "absent"
+        assert client.post("/people", json=dict(body, request=late)).status_code == 409
+        assert client.post(f"/requests/{other}/stop").json()["state"] == "saved"
+        assert model.bind_tools.return_value.invoke.call_count == 1
+
+
+def test_counts_failure_and_intercept(model):
+    model.bind_tools.return_value.invoke.side_effect = [
+        create(" "), create("甲", "乙"), create("甲", "甲"), query(), RuntimeError("secret")
+    ]
+    with running_client(model) as client:
+        for counts in [(1, 0), (1, 0), (1, 1), (2, 1)]:
+            result = chat(client, str(uuid4()), "测试")
+            kinds = [pair[0] for pair in result["meta"]["trace"]]
+            assert (kinds.count("model"), kinds.count("tool")) == counts
+        assert "查询已返回" in result["meta"]["status"]
+        assert "secret" not in client.get("/sessions").text
