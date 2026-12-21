@@ -6,6 +6,15 @@
 
 以下按[编程题](../requirements/task-spec.md)第六节整理设计选择和开放问题。未纳入范围的功能也需说明取舍。
 
+## 技术选型
+
+命令行使用 Python 3.13 和 uv，通过 list_people 只读查询 SQLite。
+
+| 层次 | 首版选择与理由 |
+| --- | --- |
+| Agent | LangGraph 以模型节点和 ToolNode 组成循环，模型自主选择工具。CLI 在进程内保留消息，LangSmith 追踪按需启用。 |
+| 模型 | 用 langchain-openai 的 ChatOpenAI 调用支持原生 Tool Calling 的兼容服务。uv 从 `.env` 加载 `LLM_BASE_URL`、`LLM_MODEL` 和 `LLM_API_KEY`。切换模型时需验证工具调用兼容性。 |
+
 ## 功能范围与整体架构
 
 在三天内优先完成哪段用户对话？哪些场景暂缓，原因是什么？说明一次请求如何从网页到达模型、调用工具、读写日程并返回结果。记录存储方式及选择理由。

@@ -2,7 +2,37 @@
 
 一个通过中文对话管理日程的 Web 应用。用户可以直接说“把和老王的会改到后天上午 10 点”，由 Agent 结合上下文决定调用哪些工具、是否需要追问，并反馈操作结果。
 
-当前已有 Python 项目骨架和[单页教程](docs/guides/calendar-agent.html)，已整理[编程题原文](docs/requirements/task-spec.md)和项目结构，日程助手功能尚未实现。
+当前可在命令行查询人物。保留[单页教程](docs/guides/calendar-agent.html)，已整理[编程题原文](docs/requirements/task-spec.md)和项目结构，日程助手功能尚未实现。
+
+当前使用 Python 3.13、uv、LangGraph 和 SQLite。网页与日程操作留待后续实现。详见[技术选型](docs/design/DESIGN.md#技术选型)。
+
+## 运行人物查询
+
+从仓库根目录运行。需要 uv 和支持工具调用的 OpenAI Chat Completions 兼容模型。
+
+```sh
+uv sync --locked
+cp -n .env.example .env
+```
+
+编辑 `.env`，设置 `LLM_BASE_URL`（endpoint）、`LLM_MODEL`（model）和 `LLM_API_KEY`（api_key）。使用 LiteLLM 时，照填网关给出的基础地址和授权模型名。也支持以 `/chat/completions` 结尾的完整地址。uv 优先使用终端已有的同名变量，切换服务前请清除旧值。不要提交 `.env`。
+
+```sh
+uv run --env-file .env main.py
+```
+
+每行输入一句话，按 Ctrl+D 退出。先输入“你好”，再问“现在有哪些人？”和“一共有几个人？”。查询只读，未创建数据库时按 0 人处理。已有数据库使用 `data/calendar.sqlite3` 的 `person(id, name)` 表。同名人物分别计数。模型服务会收到查询结果，请用模拟姓名测试。
+
+可选演示数据（仅在数据库不存在时创建，需 sqlite3 命令）：
+
+```sh
+mkdir -p data
+test ! -e data/calendar.sqlite3 && sqlite3 data/calendar.sqlite3 "CREATE TABLE person(id INTEGER PRIMARY KEY, name TEXT NOT NULL); INSERT INTO person(name) VALUES ('张三'),('李四'),('张三');"
+```
+
+重启后应列出三人，其中张三出现两次。离线执行 `uv run pytest -q`，测试使用独立临时目录和模拟模型。
+
+LangSmith 追踪默认关闭。仅在使用模拟数据时，在本地设置 `LANGSMITH_API_KEY` 后运行 `LANGSMITH_TRACING=true uv run --env-file .env main.py`。检查问候只调用模型，查询包含模型请求、list_people 参数与结果、最终回复。开启追踪会将对话和工具数据发送到 LangSmith。
 
 ## 项目结构
 
@@ -13,7 +43,7 @@
 | [docs/guides/](docs/guides/) | 教程与操作指南。下载或在本地用浏览器打开 HTML 教程 |
 | [frontend/](frontend/) | 网页对话界面，展示回复、候选日程和操作结果 |
 | [backend/](backend/) | 对话接口、Agent 决策与工具调用、日程读写 |
-| [config/](config/) | 存放 LLM 连接配置示例。本地密钥放在后端读取的环境变量或 `config/local.*` 中 |
+| [.env.example](.env.example) | 模型配置模板，仅含占位密钥 |
 | [tests/](tests/) | 验证日程操作和多轮对话，覆盖同名日程、跨天冲突和模型超时 |
 | [DESIGN.md](docs/design/DESIGN.md) | 记录功能范围、架构和关键设计取舍 |
 
