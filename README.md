@@ -4,6 +4,8 @@
 
 网页和命令行均支持多轮对话、创建和查询人物。保留[单页教程](docs/guides/calendar-agent.html)，已整理[编程题原文](docs/requirements/task-spec.md)和项目结构，日程助手功能尚未实现。
 
+[设计详细版](docs/design/domain-model.html)可回顾领域决策与 Agent Loop。[演示版](docs/design/presentation.html)用三轮改期讲解系统，支持左右键翻页。两个 HTML 均可本地离线打开。
+
 当前使用 Python 3.13、uv、LangGraph 和 SQLite。详见[技术选型](docs/design/DESIGN.md#技术选型)。
 
 ## 运行人物助手

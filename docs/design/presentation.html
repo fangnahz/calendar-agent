@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日程智能体 · 从三轮改期看 Agent Loop</title>
+<style>
+:root{--ink:#1d203b;--muted:#565e75;--accent:#5141c5;--line:#dcdde7;--lilac:#efedff;--mint:#d6f4eb;--green:#116450;--paper:#fcfbf8}
+*{box-sizing:border-box}body{margin:auto;width:min(88%,1080px);background:var(--paper);color:var(--ink);font:clamp(16px,min(1.65vw,2.6vh),24px)/1.55 system-ui,sans-serif}
+main{min-height:calc(100svh - 78px);display:grid;align-items:center}
+section{display:none;padding:1.4em 0}section.active{display:block}
+small{letter-spacing:.09em;font-weight:700;color:var(--accent)}
+h1{font-size:clamp(28px,min(4.4vw,7vh),68px);line-height:1.2;letter-spacing:-.04em;margin:.38em 0}
+p{color:var(--muted);margin:.6em 0 1.5em;font-size:1.12em}
+article{display:grid;grid-template-columns:28% 1fr;gap:1em;padding:1em 0;border-top:1px solid var(--line)}
+article b,a{color:var(--accent)}a{text-decoration:none}
+footer{display:flex;align-items:center;gap:12px;height:78px;border-top:2px solid var(--ink);font-size:15px}
+button{font:inherit;border:0;border-radius:8px;background:var(--ink);color:white;padding:10px 16px;cursor:pointer}
+button:disabled{opacity:.35}output{margin-left:auto;font-variant-numeric:tabular-nums}
+
+.map{margin:0;overflow:auto;background:#f5f5fb;border:1px solid #dddfea;border-radius:18px}
+.map svg{display:block;width:100%;min-width:760px;height:auto;font-family:system-ui,"PingFang SC",sans-serif}
+@media(max-width:820px){.map:before{content:"左右滑动查看全图 →";display:block;padding:8px;font-size:13px;color:#5141c5;position:sticky;left:0}}
+@media print{.map svg{min-width:0}.map:before{display:none}.map{break-inside:avoid}}
+
+.map svg{max-height:54svh}p{margin-bottom:1em}
+@media(max-width:780px){main,section{min-width:0}body{width:94%}main{grid-template-columns:100%}footer{font-size:14px}button{padding:10px}}
+@media(max-height:520px){.map svg{max-height:none}}
+@media print{@page{size:landscape;margin:12mm}body{font-size:15px;width:100%;print-color-adjust:exact}main{display:block}section{display:block;break-after:page}footer{display:none}}
+</style></head><body><main>
+<section id="p1"><small>CALENDAR AGENT　 /　系统定位　·　01</small><h1>“产品评审到底改过几次？”</h1><p>日程智能体通过对话回答问题。核对当前安排和变化历史，才能分清讨论过的方案与实际改动。</p><figure class="map" tabindex="0"><svg viewBox="0 0 1080 410" role="img" aria-label="原定三点，四点方案与面试冲突，只实际改到三点半一次。"><defs><marker id="tip0" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#787c9b"/></marker></defs>
+<text x="245" y="38" text-anchor="middle" font-size="18" font-weight="550" fill="#202344">15:00</text>
+<path d="M245 53V318" stroke="#d5d7e4" stroke-dasharray="5 4"/>
+<text x="430" y="38" text-anchor="middle" font-size="18" font-weight="550" fill="#202344">15:30</text>
+<path d="M430 53V318" stroke="#d5d7e4" stroke-dasharray="5 4"/>
+<text x="615" y="38" text-anchor="middle" font-size="18" font-weight="550" fill="#202344">16:00</text>
+<path d="M615 53V318" stroke="#d5d7e4" stroke-dasharray="5 4"/>
+<text x="800" y="38" text-anchor="middle" font-size="18" font-weight="550" fill="#202344">16:30</text>
+<path d="M800 53V318" stroke="#d5d7e4" stroke-dasharray="5 4"/>
+<text x="985" y="38" text-anchor="middle" font-size="18" font-weight="550" fill="#202344">17:00</text>
+<path d="M985 53V318" stroke="#d5d7e4" stroke-dasharray="5 4"/>
+<text x="112" y="110" text-anchor="middle" font-size="22" font-weight="700" fill="#202344">原定</text>
+<rect x="245" y="74" width="370" height="56" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="371" y="110" text-anchor="middle" font-size="20" font-weight="550" fill="#202344">产品评审</text>
+<text x="112" y="198" text-anchor="middle" font-size="22" font-weight="700" fill="#a43d23">只预览</text>
+<rect x="615" y="162" width="370" height="56" rx="13" fill="#fff0e5" stroke="#eeb799" stroke-width="1.5"/>
+<text x="741" y="198" text-anchor="middle" font-size="20" font-weight="550" fill="#a43d23">推迟一小时</text>
+<text x="112" y="286" text-anchor="middle" font-size="22" font-weight="700" fill="#086854">已执行</text>
+<rect x="430" y="250" width="370" height="56" rx="13" fill="#dbf6ed" stroke="#91d2bf" stroke-width="1.5"/>
+<text x="556" y="286" text-anchor="middle" font-size="20" font-weight="550" fill="#086854">推迟半小时</text>
+<rect x="800" y="74" width="185" height="56" rx="13" fill="#eeebff" stroke="#bdb3f7" stroke-width="1.5"/>
+<text x="892" y="110" text-anchor="middle" font-size="20" font-weight="550" fill="#5541bf">面试</text>
+<rect x="800" y="162" width="185" height="56" rx="13" fill="#fff0e5" stroke="#eeb799" stroke-width="1.5"/>
+<text x="892" y="198" text-anchor="middle" font-size="19" font-weight="750" fill="#a43d23">重叠 30 分钟</text>
+<path d="M800 135V156" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip0)" />
+<text x="891" y="285" text-anchor="middle" font-size="18" font-weight="550" fill="#086854">刚好衔接</text>
+<rect x="245" y="340" width="740" height="56" rx="13" fill="#202344" stroke="#202344" stroke-width="1.5"/>
+<text x="615.0" y="375.0" text-anchor="middle" font-size="21" font-weight="700" fill="white">只改了一次　·　最终安排 15:30–16:30</text>
+</svg></figure></section>
+<section id="p2"><small>CALENDAR AGENT　 /　知识图谱　·　02</small><h1>时间变了，怎样认出同一场会？</h1><p>从老王能找到两场会议。选定产品评审后，沿事项的稳定身份查时间、参与人和改期历史。</p><figure class="map" tabindex="0"><svg viewBox="0 0 1080 410" role="img" aria-label="老王参加例会与评审。产品评审关联时间、标签、可选提醒和改期动作。"><defs><marker id="tip1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#787c9b"/></marker></defs>
+<rect x="15" y="30" width="240" height="76" rx="13" fill="#eeebff" stroke="#bdb3f7" stroke-width="1.5"/>
+<text x="135.0" y="63.0" text-anchor="middle" font-size="21" font-weight="700" fill="#5541bf">老王</text>
+<text x="135.0" y="88.0" text-anchor="middle" font-size="17" font-weight="450" fill="#5541bf">Person · 参与人</text>
+<rect x="15" y="300" width="240" height="76" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="135.0" y="333.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">项目例会</text>
+<text x="135.0" y="358.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">另一场会议 · 17:00</text>
+<path d="M135 106V298" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip1)" />
+<text x="149" y="208" text-anchor="start" font-size="17" font-weight="500" fill="#202344">也参加</text>
+<rect x="372" y="164" width="320" height="92" rx="13" fill="#202344" stroke="#202344" stroke-width="1.5"/>
+<text x="532.0" y="205.0" text-anchor="middle" font-size="21" font-weight="700" fill="white">产品评审  #042</text>
+<text x="532.0" y="230.0" text-anchor="middle" font-size="17" font-weight="450" fill="white">CalendarItem · 事项</text>
+<path d="M255 68H334V194H369" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip1)" />
+<text x="297" y="53" text-anchor="middle" font-size="17" font-weight="550" fill="#202344">参加</text>
+<rect x="814" y="20" width="248" height="76" rx="13" fill="#dbf6ed" stroke="#91d2bf" stroke-width="1.5"/>
+<text x="938.0" y="53.0" text-anchor="middle" font-size="21" font-weight="700" fill="#086854">15:30–16:30</text>
+<text x="938.0" y="78.0" text-anchor="middle" font-size="17" font-weight="450" fill="#086854">TimeSpec · 时间安排</text>
+<path d="M692 210H723V58H811" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip1)" />
+<text x="766" y="44" text-anchor="middle" font-size="16" font-weight="550" fill="#202344">安排在</text>
+<rect x="814" y="164" width="248" height="76" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="938.0" y="197.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">工作、项目 A</text>
+<text x="938.0" y="222.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">Tag · 标签</text>
+<path d="M692 210H723V202H811" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip1)" />
+<text x="766" y="188" text-anchor="middle" font-size="16" font-weight="550" fill="#202344">归类为</text>
+<rect x="814" y="306" width="248" height="76" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="938.0" y="339.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">提前 10 分钟</text>
+<text x="938.0" y="364.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">Reminder · 提醒</text>
+<path d="M692 210H723V344H811" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip1)" />
+<text x="766" y="330" text-anchor="middle" font-size="16" font-weight="550" fill="#202344">可设置</text>
+<rect x="372" y="307" width="320" height="76" rx="13" fill="#eeebff" stroke="#bdb3f7" stroke-width="1.5"/>
+<text x="532.0" y="340.0" text-anchor="middle" font-size="21" font-weight="700" fill="#5541bf">改期 Action</text>
+<text x="532.0" y="365.0" text-anchor="middle" font-size="17" font-weight="450" fill="#5541bf">记录同一事项的变化</text>
+<path d="M532 307V259" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip1)" />
+</svg></figure></section>
+<section id="p3"><small>CALENDAR AGENT　 /　知识图谱　·　03</small><h1>一次改期，三个动作，两处变化</h1><p>Session 最多聚焦一个任务。每个 Action 都可以返回结果，只有实际写入才会留下变化。</p><figure class="map" tabindex="0"><svg viewBox="0 0 1080 410" role="img" aria-label="会话包含两个任务，焦点指向改期。检索和预览无变化，改期改变起止时间。"><defs><marker id="tip2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#787c9b"/></marker></defs>
+<rect x="18" y="32" width="222" height="76" rx="13" fill="#202344" stroke="#202344" stroke-width="1.5"/>
+<text x="129.0" y="65.0" text-anchor="middle" font-size="21" font-weight="700" fill="white">Session</text>
+<text x="129.0" y="90.0" text-anchor="middle" font-size="17" font-weight="450" fill="white">三轮对话</text>
+<rect x="379" y="32" width="316" height="76" rx="13" fill="#eeebff" stroke="#bdb3f7" stroke-width="1.5"/>
+<text x="537.0" y="65.0" text-anchor="middle" font-size="21" font-weight="700" fill="#5541bf">O1　调整评审时间</text>
+<text x="537.0" y="90.0" text-anchor="middle" font-size="17" font-weight="450" fill="#5541bf">Operation · 当前任务</text>
+<rect x="805" y="32" width="257" height="76" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="933.5" y="65.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">O2　查询后天安排</text>
+<text x="933.5" y="90.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">另一个任务</text>
+<path d="M240 70H376" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip2)" />
+<text x="309" y="54" text-anchor="middle" font-size="17" font-weight="550" fill="#5541bf">Focus</text>
+<path d="M129 32V10H934V29" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip2)" stroke-dasharray="6 5"/>
+<path d="M537 108V137H184V164" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip2)" />
+<rect x="16" y="167" width="336" height="76" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="184.0" y="200.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">A1　检索</text>
+<text x="184.0" y="225.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">两场会议</text>
+<path d="M184 243V278" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip2)" />
+<rect x="16" y="281" width="336" height="86" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="184.0" y="319.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">候选列表</text>
+<text x="184.0" y="344.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">无变化</text>
+<path d="M537 108V137H540V164" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip2)" />
+<rect x="372" y="167" width="336" height="76" rx="13" fill="#fff0e5" stroke="#eeb799" stroke-width="1.5"/>
+<text x="540.0" y="200.0" text-anchor="middle" font-size="21" font-weight="700" fill="#a43d23">A2　预览</text>
+<text x="540.0" y="225.0" text-anchor="middle" font-size="17" font-weight="450" fill="#a43d23">假设改到 16:00</text>
+<path d="M540 243V278" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip2)" />
+<rect x="372" y="281" width="336" height="86" rx="13" fill="#fff0e5" stroke="#eeb799" stroke-width="1.5"/>
+<text x="540.0" y="319.0" text-anchor="middle" font-size="21" font-weight="700" fill="#a43d23">重叠 30 分钟</text>
+<text x="540.0" y="344.0" text-anchor="middle" font-size="17" font-weight="450" fill="#a43d23">无变化</text>
+<path d="M537 108V137H896V164" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip2)" />
+<rect x="728" y="167" width="336" height="76" rx="13" fill="#dbf6ed" stroke="#91d2bf" stroke-width="1.5"/>
+<text x="896.0" y="200.0" text-anchor="middle" font-size="21" font-weight="700" fill="#086854">A3　改期</text>
+<text x="896.0" y="225.0" text-anchor="middle" font-size="17" font-weight="450" fill="#086854">推迟半小时</text>
+<path d="M896 243V278" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip2)" />
+<rect x="728" y="281" width="336" height="86" rx="13" fill="#dbf6ed" stroke="#91d2bf" stroke-width="1.5"/>
+<text x="896.0" y="319.0" text-anchor="middle" font-size="21" font-weight="700" fill="#086854">更新后的评审</text>
+<text x="896.0" y="344.0" text-anchor="middle" font-size="17" font-weight="450" fill="#086854">起止时间各改一次</text>
+<text x="540" y="399" text-anchor="middle" font-size="19" font-weight="550" fill="#202344">Outputs 记录所得结果　·　Mutations 记录实际变化</text>
+</svg></figure></section>
+<section id="p4"><small>CALENDAR AGENT　 /　系统框架　·　04</small><h1>谁做判断，谁核实事实？</h1><p>助手决定要查什么、是否追问。日程工具计算重叠、执行获准动作，并把实际结果交回助手。</p><figure class="map" tabindex="0"><svg viewBox="0 0 1080 410" role="img" aria-label="用户消息经会话上下文进入 Agent。工具读写图谱，结果回到上下文，助手回复用户。"><defs><marker id="tip3" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#787c9b"/></marker></defs>
+<rect x="12" y="156" width="177" height="94" rx="13" fill="#202344" stroke="#202344" stroke-width="1.5"/>
+<text x="100.5" y="198.0" text-anchor="middle" font-size="21" font-weight="700" fill="white">网页对话</text>
+<text x="100.5" y="223.0" text-anchor="middle" font-size="17" font-weight="450" fill="white">用户消息</text>
+<rect x="284" y="156" width="218" height="94" rx="13" fill="#eeebff" stroke="#bdb3f7" stroke-width="1.5"/>
+<text x="393.0" y="198.0" text-anchor="middle" font-size="21" font-weight="700" fill="#5541bf">会话上下文</text>
+<text x="393.0" y="223.0" text-anchor="middle" font-size="17" font-weight="450" fill="#5541bf">Session · Focus</text>
+<rect x="602" y="156" width="188" height="94" rx="13" fill="#202344" stroke="#202344" stroke-width="1.5"/>
+<text x="696.0" y="198.0" text-anchor="middle" font-size="21" font-weight="700" fill="white">Agent</text>
+<text x="696.0" y="223.0" text-anchor="middle" font-size="17" font-weight="450" fill="white">模型决策</text>
+<rect x="882" y="156" width="185" height="94" rx="13" fill="#dbf6ed" stroke="#91d2bf" stroke-width="1.5"/>
+<text x="974.5" y="198.0" text-anchor="middle" font-size="21" font-weight="700" fill="#086854">日程工具</text>
+<text x="974.5" y="223.0" text-anchor="middle" font-size="17" font-weight="450" fill="#086854">检索 · 提交</text>
+<path d="M189 203H281" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip3)" />
+<text x="236.5" y="185" text-anchor="middle" font-size="16" font-weight="550" fill="#202344">输入</text>
+<path d="M502 203H599" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip3)" />
+<text x="552.0" y="185" text-anchor="middle" font-size="16" font-weight="550" fill="#202344">上下文</text>
+<path d="M790 203H879" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip3)" />
+<text x="836.0" y="185" text-anchor="middle" font-size="16" font-weight="550" fill="#202344">调用</text>
+<rect x="283" y="20" width="220" height="76" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="393.0" y="53.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">任务与历史</text>
+<text x="393.0" y="78.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">计划、消息、动作</text>
+<rect x="586" y="20" width="220" height="76" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="696.0" y="53.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">Skill 与偏好</text>
+<text x="696.0" y="78.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">策略、约束、默认值</text>
+<path d="M393 96V153" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip3)" />
+<path d="M696 96V153" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip3)" />
+<rect x="828" y="318" width="239" height="76" rx="13" fill="#dbf6ed" stroke="#91d2bf" stroke-width="1.5"/>
+<text x="947.5" y="351.0" text-anchor="middle" font-size="21" font-weight="700" fill="#086854">日程知识图谱</text>
+<text x="947.5" y="376.0" text-anchor="middle" font-size="17" font-weight="450" fill="#086854">事项、关系、实际变化</text>
+<path d="M945 250V315" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip3)" />
+<path d="M1005 318V253" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip3)" />
+<path d="M882 232H843V287H393V253" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip3)" />
+<text x="544" y="279" text-anchor="middle" font-size="17" font-weight="550" fill="#5541bf">工具结果进入下一次决策</text>
+<path d="M696 250V277Q713 287 696 297V356H100V253" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip3)" />
+<text x="399" y="346" text-anchor="middle" font-size="18" font-weight="550" fill="#202344">依据事实回复，或只追问缺失的信息</text>
+</svg></figure></section>
+<section id="p5"><small>CALENDAR AGENT　 /　系统框架　·　05</small><h1>Agent Loop 如何决定下一步？</h1><p>Plan-and-Execute 把改期拆成定位、评估、提交。ReAct 让助手发现冲突后暂停，等用户改口再重算。</p><figure class="map" tabindex="0"><svg viewBox="0 0 1080 410" role="img" aria-label="恢复上下文后可以修订计划、查询或提交。结果返回模型重新决策。需要追问时结束本轮。"><defs><marker id="tip4" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#787c9b"/></marker></defs>
+<rect x="16" y="30" width="230" height="76" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="131.0" y="63.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">恢复会话</text>
+<text x="131.0" y="88.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">目标、约束与历史</text>
+<rect x="383" y="30" width="309" height="76" rx="13" fill="#202344" stroke="#202344" stroke-width="1.5"/>
+<text x="537.5" y="63.0" text-anchor="middle" font-size="21" font-weight="700" fill="white">模型判断下一步</text>
+<text x="537.5" y="88.0" text-anchor="middle" font-size="17" font-weight="450" fill="white">ReAct · 根据观察决策</text>
+<path d="M246 68H380" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip4)" />
+<rect x="840" y="30" width="222" height="76" rx="13" fill="#eeebff" stroke="#bdb3f7" stroke-width="1.5"/>
+<text x="951.0" y="63.0" text-anchor="middle" font-size="21" font-weight="700" fill="#5541bf">结束本轮</text>
+<text x="951.0" y="88.0" text-anchor="middle" font-size="17" font-weight="450" fill="#5541bf">答复、追问或报错</text>
+<path d="M692 68H837" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip4)" />
+<text x="767" y="54" text-anchor="middle" font-size="16" font-weight="550" fill="#202344">本轮出口</text>
+<rect x="16" y="188" width="302" height="76" rx="13" fill="#eeebff" stroke="#bdb3f7" stroke-width="1.5"/>
+<text x="167.0" y="221.0" text-anchor="middle" font-size="21" font-weight="700" fill="#5541bf">修订计划</text>
+<text x="167.0" y="246.0" text-anchor="middle" font-size="17" font-weight="450" fill="#5541bf">改为推迟 30 分钟</text>
+<path d="M537 106V146H167V185" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip4)" />
+<path d="M167 264V300H516V321" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip4)" />
+<rect x="365" y="188" width="302" height="76" rx="13" fill="#fff0e5" stroke="#eeb799" stroke-width="1.5"/>
+<text x="516.0" y="221.0" text-anchor="middle" font-size="21" font-weight="700" fill="#a43d23">获取证据</text>
+<text x="516.0" y="246.0" text-anchor="middle" font-size="17" font-weight="450" fill="#a43d23">查候选、预览冲突</text>
+<path d="M537 106V146H516V185" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip4)" />
+<path d="M516 264V300H516V321" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip4)" />
+<rect x="714" y="188" width="302" height="76" rx="13" fill="#dbf6ed" stroke="#91d2bf" stroke-width="1.5"/>
+<text x="865.0" y="221.0" text-anchor="middle" font-size="21" font-weight="700" fill="#086854">执行动作</text>
+<text x="865.0" y="246.0" text-anchor="middle" font-size="17" font-weight="450" fill="#086854">核对授权和当前日程</text>
+<path d="M537 106V146H865V185" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip4)" />
+<path d="M865 264V300H516V321" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip4)" />
+<rect x="292" y="324" width="448" height="76" rx="13" fill="#202344" stroke="#202344" stroke-width="1.5"/>
+<text x="516.0" y="357.0" text-anchor="middle" font-size="21" font-weight="700" fill="white">更新上下文</text>
+<text x="516.0" y="382.0" text-anchor="middle" font-size="17" font-weight="450" fill="white">保留新计划、工具结果与实际变化</text>
+<path d="M740 362H1054V125H626V109" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip4)" />
+<text x="898" y="352" text-anchor="middle" font-size="18" font-weight="550" fill="#5541bf">继续决策</text>
+</svg></figure></section>
+<section id="p6"><small>CALENDAR AGENT　 /　系统框架　·　06</small><h1>三次回复，怎样接着做同一个任务？</h1><p>每次回复都结束本轮运行。下一轮沿用目标和已选会议，用户改口时只改待执行的计划。</p><figure class="map" tabindex="0"><svg viewBox="0 0 1080 410" role="img" aria-label="三轮依次澄清、预览和执行。只在第三轮提交半小时改期。"><defs><marker id="tip5" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#787c9b"/></marker></defs>
+<text x="219" y="38" text-anchor="middle" font-size="19" font-weight="700" fill="#5541bf">用户输入</text>
+<text x="541" y="38" text-anchor="middle" font-size="19" font-weight="700" fill="#5541bf">计划如何变化</text>
+<text x="863" y="38" text-anchor="middle" font-size="19" font-weight="700" fill="#5541bf">观察与回应</text>
+<text x="34" y="115" text-anchor="middle" font-size="18" font-weight="550" fill="#202344">01</text>
+<rect x="77" y="64" width="284" height="88" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="219.0" y="103.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">推迟一小时</text>
+<text x="219.0" y="128.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">明天下午和老王的会</text>
+<rect x="399" y="64" width="284" height="88" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="541.0" y="103.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">定位目标</text>
+<text x="541.0" y="128.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">改期动作待定</text>
+<path d="M361 108H396" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip5)" />
+<rect x="721" y="64" width="284" height="88" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="863.0" y="103.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">两场都符合</text>
+<text x="863.0" y="128.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">追问是哪一场</text>
+<path d="M683 108H718" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip5)" />
+<path d="M541 152V177" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip5)" stroke-dasharray="6 5"/>
+<text x="34" y="231" text-anchor="middle" font-size="18" font-weight="550" fill="#202344">02</text>
+<rect x="77" y="180" width="284" height="88" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="219.0" y="219.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">先看看</text>
+<text x="219.0" y="244.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">选定产品评审</text>
+<rect x="399" y="180" width="284" height="88" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="541.0" y="219.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">仅预览 16:00</text>
+<text x="541.0" y="244.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">保留原定 15:00</text>
+<path d="M361 224H396" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip5)" />
+<rect x="721" y="180" width="284" height="88" rx="13" fill="#fff0e5" stroke="#eeb799" stroke-width="1.5"/>
+<text x="863.0" y="219.0" text-anchor="middle" font-size="21" font-weight="700" fill="#a43d23">与面试重叠</text>
+<text x="863.0" y="244.0" text-anchor="middle" font-size="17" font-weight="450" fill="#a43d23">等待用户决定</text>
+<path d="M683 224H718" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip5)" />
+<path d="M541 268V293" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip5)" stroke-dasharray="6 5"/>
+<text x="34" y="347" text-anchor="middle" font-size="18" font-weight="550" fill="#202344">03</text>
+<rect x="77" y="296" width="284" height="88" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="219.0" y="335.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">那就推迟半小时</text>
+<text x="219.0" y="360.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">沿用已选的评审</text>
+<rect x="399" y="296" width="284" height="88" rx="13" fill="#fff" stroke="#d7d9e7" stroke-width="1.5"/>
+<text x="541.0" y="335.0" text-anchor="middle" font-size="21" font-weight="700" fill="#202344">从 15:00 重新计算</text>
+<text x="541.0" y="360.0" text-anchor="middle" font-size="17" font-weight="450" fill="#202344">核对后提交</text>
+<path d="M361 340H396" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip5)" />
+<rect x="721" y="296" width="284" height="88" rx="13" fill="#dbf6ed" stroke="#91d2bf" stroke-width="1.5"/>
+<text x="863.0" y="335.0" text-anchor="middle" font-size="21" font-weight="700" fill="#086854">已改到 15:30</text>
+<text x="863.0" y="360.0" text-anchor="middle" font-size="17" font-weight="450" fill="#086854">日历只改了一次</text>
+<path d="M683 340H718" stroke="#787c9b" stroke-width="2.2" fill="none" marker-end="url(#tip5)" />
+</svg></figure></section>
+</main>
+<footer><a href="domain-model.html">详细版 ↗</a><output aria-live="polite"></output><button id="prev">← 上页</button><button id="next">下页 →</button></footer>
+<script>
+const pages=[...document.querySelectorAll('section')],prev=document.querySelector('#prev'),next=document.querySelector('#next');
+let current=0;
+function go(i){
+ current=Math.max(0,Math.min(i,pages.length-1));
+ pages.forEach((p,n)=>p.classList.toggle('active',n===current));
+ document.querySelector('output').textContent=(current+1)+' / '+pages.length;
+ prev.disabled=!current;
+ next.textContent=current===pages.length-1?'回开头':'下页 →';
+ window.scrollTo(0,0);
+}
+prev.onclick=()=>go(current-1);
+next.onclick=()=>go((current+1)%pages.length);
+document.onkeydown=e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.key==='ArrowRight')go(current+1);
+ if(e.key==='ArrowLeft')go(current-1);
+ if(e.key==='Home')go(0);
+ if(e.key==='End')go(pages.length-1);
+};
+go(0);
+</script></body></html>
