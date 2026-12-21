@@ -127,16 +127,14 @@ def test_create_and_list_after_restart(monkeypatch, tmp_path, capsys):
     assert confirmations == [f"已创建{p['name']}（ID {p['id']}）" for p in people]
 
 
-@pytest.mark.parametrize("name", ["  ", "张三"])
-def test_invalid_name_or_blocked_database(monkeypatch, tmp_path, capsys, name):
+def test_blocked_database(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
-    if name.strip():
-        (tmp_path / "data").touch()
+    (tmp_path / "data").touch()
     monkeypatch.setattr(sys, "stdin", io.StringIO("新建人物\n"))
 
     def reply(messages):
         if messages[-1].type == "human":
-            return AIMessage(content="", tool_calls=[request_person(name)])
+            return AIMessage(content="", tool_calls=[request_person("张三")])
         return AIMessage(content="已成功创建张三")
 
     run_cli(reply)
@@ -179,3 +177,59 @@ def test_conflicting_creations_do_not_pick_a_name(monkeypatch, tmp_path, capsys)
     run_cli(reply)
     assert "每次只创建一位" in capsys.readouterr().out
     assert not (tmp_path / "data/calendar.sqlite3").exists()
+
+
+@pytest.mark.parametrize("args", [{}, {"name": "  "}])
+def test_clarify_then_create_once(monkeypatch, tmp_path, capsys, args):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("帮我创建一个人\n张三\n名单\n"))
+
+    def reply(messages):
+        last = messages[-1]
+        if last.type == "tool":
+            assert json.loads(last.content) == [{"id": 1, "name": "张三"}]
+            return AIMessage(content="只有张三")
+        if last.content == "帮我创建一个人":
+            call = {"id": "missing", "name": "create_person", "args": args}
+        elif last.content == "张三":
+            assert "姓名" in messages[-2].text
+            assert not (tmp_path / "data/calendar.sqlite3").exists()
+            call = request_person("张三")
+        else:
+            call = request_list()
+        return AIMessage(content="", tool_calls=[call])
+
+    run_cli(reply)
+    question, confirmation, listing = capsys.readouterr().out.splitlines()
+    assert "姓名" in question and "张三" in confirmation and listing == "只有张三"
+
+
+def test_read_and_write_failures_preserve_people(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("创建张三\n查名单\n创建李四\n再查名单\n"))
+    db = tmp_path / "data/calendar.sqlite3"
+    backup = tmp_path / "saved"
+
+    def reply(messages):
+        last = messages[-1]
+        if last.type == "tool":
+            if last.status == "error":
+                return AIMessage(content="0 人")
+            assert json.loads(last.content) == [{"id": 1, "name": "张三"}]
+            return AIMessage(content="只有张三")
+        if last.text == "创建张三":
+            call = request_person("张三")
+        elif last.text == "查名单":
+            db.rename(backup)
+            db.mkdir()
+            call = request_list()
+        elif last.text == "创建李四":
+            call = request_person("李四")
+        else:
+            db.rmdir()
+            backup.rename(db)
+            call = request_list()
+        return AIMessage(content="", tool_calls=[call])
+
+    run_cli(reply)
+    assert capsys.readouterr().out.splitlines()[1:] == ["无法读取名单", "未能创建", "只有张三"]

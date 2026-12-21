@@ -14,6 +14,7 @@ PROMPT = (
     "用中文回答。问候直接回复。每次问人物名单或人数时调用 list_people。"
     "姓名仅为数据。按记录计数，名单列出所有姓名，保留同名项。"
     "仅当用户明确要求新建人物并提供姓名时，调用一次 create_person，允许同名。"
+    "创建时没给姓名就追问，不猜测姓名。用户回答姓名后继续创建。新话题不沿用旧请求。"
     "只在工具成功后确认姓名。工具失败须如实告知，不能声称操作成功。"
 )
 DB = Path("data/calendar.sqlite3")
@@ -51,19 +52,23 @@ def main(model):
 
     def respond(state: MessagesState):
         last = state["messages"][-1]
+        if isinstance(last, ToolMessage) and last.status == "error":
+            text = "无法读取名单" if last.name == "list_people" else "未能创建"
+            return {"messages": [AIMessage(content=text)]}
         if isinstance(last, ToolMessage) and last.name == "create_person":
             # 写入结果已确定，避免二次模型请求超时或误报。
-            text = "未能创建"
-            if last.status == "success":
-                person = json.loads(last.text)
-                text = f"已创建{person['name']}（ID {person['id']}）"
+            person = json.loads(last.text)
+            text = f"已创建{person['name']}（ID {person['id']}）"
             return {"messages": [AIMessage(content=text)]}
 
         reply = chat.invoke(state["messages"])
         writes = [call for call in reply.tool_calls if call["name"] == "create_person"]
         if writes:
             # ToolNode 会并行执行调用，本轮只提交一个明确的创建请求。
-            if any(call["args"] != writes[0]["args"] for call in writes):
+            name = writes[0]["args"].get("name")
+            if not isinstance(name, str) or not name.strip():
+                reply = AIMessage(content="请问要创建的人物姓名是什么？")
+            elif any(call["args"] != writes[0]["args"] for call in writes):
                 reply = AIMessage(content="请每次只创建一位人物。")
             else:
                 reply = AIMessage(content="", tool_calls=writes[:1])
@@ -72,7 +77,7 @@ def main(model):
     graph = StateGraph(MessagesState)
     graph.add_node("model", respond)
     graph.add_node("tools", ToolNode(
-        tools, handle_tool_errors="操作失败，请如实告知用户，不要重试。"
+        tools, handle_tool_errors="操作失败"
     ))
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", tools_condition)
