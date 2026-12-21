@@ -39,6 +39,7 @@ def initialize():
 
 
 def register(db, key, payload, phase):
+    db.execute("BEGIN IMMEDIATE")
     row = db.execute("SELECT * FROM submission WHERE request=?", (key,)).fetchone()
     if row:
         if row["payload"] is None:
