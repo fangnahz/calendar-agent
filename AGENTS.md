@@ -11,3 +11,24 @@
 | 核对提交内容 | 对照[交付物要求](docs/requirements/task-spec.md#七交付物要求)逐项检查 [README 交付清单](README.md#交付前检查)。 |
 
 新增文档按用途放入 `docs/requirements/`（需求）、`docs/design/`（设计）或 `docs/guides/`（教程）。根目录的 README.md 和 AGENTS.md 保留项目入口与导航。移动文档时同步更新引用。
+
+## 语言与命名规范
+
+- Git 提交信息优先使用中文，包括标题和正文。
+- Issue 和 Pull Request 的标题与描述优先使用中文。
+- 分支名、Git 标签、Issue 标签等工程标识符在英文更符合行业惯例时使用英文。
+- 技术术语、代码标识符和第三方工具名称保留惯用英文表达。
+
+## Agent skills
+
+### Issue tracker
+
+使用 GitHub Issues 管理开发任务。详见[任务管理规范](docs/agents/issue-tracker.md)。
+
+### Triage labels
+
+使用 Matt Pocock Skills 默认的五种任务分诊标签。详见[任务分诊标签](docs/agents/triage-labels.md)。
+
+### Domain docs
+
+采用单领域上下文（Single Context）结构。详见[领域文档规范](docs/agents/domain.md)。
