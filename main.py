@@ -53,7 +53,9 @@ def main(model):
     def respond(state: MessagesState):
         last = state["messages"][-1]
         if isinstance(last, ToolMessage) and last.status == "error":
-            text = "无法读取名单" if last.name == "list_people" else "未能创建"
+            text = {"list_people": "无法读取名单", "create_person": "未能创建"}.get(
+                last.name or "", "工具调用失败"
+            )
             return {"messages": [AIMessage(content=text)]}
         if isinstance(last, ToolMessage) and last.name == "create_person":
             # 写入结果已确定，避免二次模型请求超时或误报。
@@ -72,13 +74,14 @@ def main(model):
                 reply = AIMessage(content="请每次只创建一位人物。")
             else:
                 reply = AIMessage(content="", tool_calls=writes[:1])
+        elif len(reply.tool_calls) > 1 and all(c["name"] == "list_people" for c in reply.tool_calls):
+            # 全量查询没有参数，同轮只取一个快照。
+            reply = AIMessage(content="", tool_calls=reply.tool_calls[:1])
         return {"messages": [reply]}
 
     graph = StateGraph(MessagesState)
     graph.add_node("model", respond)
-    graph.add_node("tools", ToolNode(
-        tools, handle_tool_errors="操作失败"
-    ))
+    graph.add_node("tools", ToolNode(tools, handle_tool_errors="操作失败"))
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", tools_condition)
     graph.add_edge("tools", "model")

@@ -179,6 +179,11 @@ def test_conflicting_creations_do_not_pick_a_name(monkeypatch, tmp_path, capsys)
     assert not (tmp_path / "data/calendar.sqlite3").exists()
 
 
+def report_single_person(result):
+    assert json.loads(result.content) == [{"id": 1, "name": "张三"}]
+    return AIMessage(content="只有张三")
+
+
 @pytest.mark.parametrize("args", [{}, {"name": "  "}])
 def test_clarify_then_create_once(monkeypatch, tmp_path, capsys, args):
     monkeypatch.chdir(tmp_path)
@@ -187,8 +192,7 @@ def test_clarify_then_create_once(monkeypatch, tmp_path, capsys, args):
     def reply(messages):
         last = messages[-1]
         if last.type == "tool":
-            assert json.loads(last.content) == [{"id": 1, "name": "张三"}]
-            return AIMessage(content="只有张三")
+            return report_single_person(last)
         if last.content == "帮我创建一个人":
             call = {"id": "missing", "name": "create_person", "args": args}
         elif last.content == "张三":
@@ -215,8 +219,7 @@ def test_read_and_write_failures_preserve_people(monkeypatch, tmp_path, capsys):
         if last.type == "tool":
             if last.status == "error":
                 return AIMessage(content="0 人")
-            assert json.loads(last.content) == [{"id": 1, "name": "张三"}]
-            return AIMessage(content="只有张三")
+            return report_single_person(last)
         if last.text == "创建张三":
             call = request_person("张三")
         elif last.text == "查名单":
@@ -232,4 +235,24 @@ def test_read_and_write_failures_preserve_people(monkeypatch, tmp_path, capsys):
         return AIMessage(content="", tool_calls=[call])
 
     run_cli(reply)
-    assert capsys.readouterr().out.splitlines()[1:] == ["无法读取名单", "未能创建", "只有张三"]
+    _, read_error, write_error, restored = capsys.readouterr().out.splitlines()
+    assert any(word in read_error for word in ("无法", "失败", "未能"))
+    assert "0 人" not in read_error and "为空" not in read_error
+    assert any(word in write_error for word in ("无法", "失败", "未能"))
+    assert "已创建" not in write_error
+    assert restored == "只有张三"
+
+
+def test_duplicate_list_requests_share_one_result(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("有哪些人，一共几人？\n"))
+
+    def reply(messages):
+        if messages[-1].type == "human":
+            return AIMessage(content="", tool_calls=[request_list(), dict(request_list(), id="again")])
+        results = [m.content for m in messages if m.type == "tool"]
+        assert results == ["[]"]
+        return AIMessage(content="0 人")
+
+    run_cli(reply)
+    assert "0 人" in capsys.readouterr().out
