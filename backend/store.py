@@ -1,0 +1,218 @@
+"""本机日程与人物。时间按服务端当地时间保存，精度到分钟。"""
+import json
+import sqlite3
+from contextlib import closing, contextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+
+DB = Path("data/calendar.sqlite3")
+
+
+class Invalid(ValueError):
+    """可直接告诉用户的业务校验结果。"""
+
+
+@contextmanager
+def database(*, write=False):
+    if write:
+        DB.parent.mkdir(exist_ok=True)
+    else:
+        try:
+            DB.stat()
+        except FileNotFoundError:
+            yield None
+            return
+    with closing(sqlite3.connect(f"file:{DB}?mode={'rwc' if write else 'ro'}", uri=True)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        if write:
+            # 保留已有的 person 表与数字 ID。被合并的人物留作旧 ID 的重定向。
+            db.execute("CREATE TABLE IF NOT EXISTS person(id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+            db.execute("""CREATE TABLE IF NOT EXISTS alias(
+                person INTEGER REFERENCES person, name TEXT NOT NULL, PRIMARY KEY(person,name))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS merged(
+                old INTEGER PRIMARY KEY REFERENCES person, current INTEGER NOT NULL REFERENCES person)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS item(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+                start TEXT NOT NULL, end TEXT NOT NULL, location TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS participant(
+                item INTEGER REFERENCES item ON DELETE CASCADE,
+                person INTEGER REFERENCES person, PRIMARY KEY(item,person))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS receipt(
+                request TEXT PRIMARY KEY, action TEXT NOT NULL, result TEXT NOT NULL,
+                saved TEXT DEFAULT (datetime('now','localtime')))""")
+        yield db
+
+
+def has_table(db, table):
+    return db is not None and db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+    ).fetchone() is not None
+
+
+def people(db):
+    if db is None:
+        return []
+    rows = {r["id"]: dict(r) for r in db.execute("SELECT id,name FROM person ORDER BY id")}
+    if has_table(db, "merged"):
+        for r in db.execute("SELECT * FROM merged"):
+            rows.pop(r["old"])
+            rows[r["current"]].setdefault("former_ids", []).append(r["old"])
+        for r in db.execute("SELECT * FROM alias ORDER BY rowid"):
+            rows[r["person"]].setdefault("aliases", []).append(r["name"])
+    return list(rows.values())
+
+
+def clean(value, field="姓名"):
+    if not isinstance(value, str) or not value.strip():
+        raise Invalid(f"{field}不能为空")
+    return value.strip()
+
+
+def current_id(db, person_id):
+    row = db.execute("SELECT current FROM merged WHERE old=?", (person_id,)).fetchone()
+    return row[0] if row else person_id
+
+
+def save_person(db, name, person_id=None, aliases=None):
+    name = clean(name)
+    if person_id is None:
+        person_id = db.execute("INSERT INTO person(name) VALUES (?)", (name,)).lastrowid
+    elif current_id(db, person_id) != person_id or not db.execute(
+        "UPDATE person SET name=? WHERE id=?", (name, person_id)
+    ).rowcount:
+        raise Invalid("人物已合并或不存在，请刷新名单。")
+    if aliases is not None:
+        db.execute("DELETE FROM alias WHERE person=?", (person_id,))
+        db.executemany("INSERT OR IGNORE INTO alias VALUES (?,?)",
+                       [(person_id, clean(a, "别名")) for a in aliases if a.strip() != name])
+    db.execute("DELETE FROM alias WHERE person=? AND name=?", (person_id, name))
+    return next(p for p in people(db) if p["id"] == person_id)
+
+
+def merge_people(db, first, second):
+    keep, old = sorted([first, second])
+    persons = {p["id"]: p for p in people(db)}
+    if keep == old or not {keep, old} <= persons.keys():
+        raise Invalid("请提供两个不同且仍有效的人物 ID。")
+    a, b = persons[keep], persons[old]
+    db.execute("UPDATE merged SET current=? WHERE current=?", (keep, old))
+    db.execute("INSERT INTO merged VALUES (?,?)", (old, keep))
+    db.execute("INSERT OR IGNORE INTO participant SELECT item,? FROM participant WHERE person=?", (keep, old))
+    db.execute("DELETE FROM participant WHERE person=?", (old,))
+    db.execute("DELETE FROM alias WHERE person=?", (old,))
+    aliases = [*a.get("aliases", []), b["name"], *b.get("aliases", [])]
+    return save_person(db, a["name"], keep, aliases)
+
+
+def minute(value):
+    try:
+        dt = datetime.fromisoformat(value)
+        if dt.tzinfo or dt.second or dt.microsecond:
+            raise ValueError
+        return dt.isoformat(timespec="minutes")
+    except (TypeError, ValueError):
+        raise Invalid("请提供有效的本地日期与时间，精确到分钟。") from None
+
+
+def schedule(db, start=None, end=None, item_id=None):
+    if start:
+        start = minute(start)
+    if end:
+        end = minute(end)
+    if start and end and end <= start:
+        raise Invalid("结束时间须晚于开始时间。")
+    if not has_table(db, "item"):
+        return []
+    rows = db.execute("""SELECT * FROM item WHERE (? IS NULL OR id=?)
+        AND (? IS NULL OR end>?) AND (? IS NULL OR start<?) ORDER BY start,id""",
+        (item_id, item_id, start, start, end, end))
+    items = []
+    for row in rows:
+        members = db.execute("""SELECT p.id,p.name FROM person p JOIN participant m
+            ON p.id=m.person WHERE m.item=? ORDER BY p.id""", (row["id"],))
+        items.append({**row, "people": [dict(p) for p in members]})
+    return items
+
+
+def change(db, fields, item_id=None, *, preview=False, delete=False):
+    before = None
+    if item_id is not None:
+        found = schedule(db, item_id=item_id)
+        if not found:
+            raise Invalid("未找到该日程，请重新查询。")
+        before = found[0]
+    if delete:
+        if not before:
+            raise Invalid("请先确定要删除的日程。")
+        db.execute("DELETE FROM item WHERE id=?", (item_id,))
+        return {"before": before, "item": None, "conflicts": []}
+
+    item = {**(before or {"people": [], "location": ""}), **fields}
+    item["title"] = clean(item.get("title"), "日程标题")
+    if not item.get("start"):
+        raise Invalid("请提供开始时间。")
+    start = minute(item["start"])
+    if "end" not in fields and ("start" in fields or not before):
+        duration = (datetime.fromisoformat(before["end"]) - datetime.fromisoformat(before["start"])
+                    if before else timedelta(hours=1))
+        item["end"] = (datetime.fromisoformat(start) + duration).isoformat(timespec="minutes")
+    end = minute(item["end"])
+    if end <= start:
+        raise Invalid("结束时间须晚于开始时间。")
+    item.update(start=start, end=end)
+    if "person_ids" in item or "names" in item:
+        entries = people(db)
+        ids = {p["id"]: p for p in entries}
+        selected = []
+        for key in item.pop("person_ids", []):
+            person = next((p for p in entries if key in p.get("former_ids", [])), ids.get(key))
+            if not person:
+                raise Invalid(f"人物 ID {key} 不存在，请先查询名单。")
+            selected.append(person["id"])
+        for name in item.pop("names", []):
+            matches = [p for p in entries if name.strip() in [p["name"], *p.get("aliases", [])]]
+            if len(matches) > 1:
+                raise Invalid("有多位同名人物，请指定 ID：" + "、".join(str(p["id"]) for p in matches))
+            if not matches:
+                raise Invalid(f"名单中没有「{name}」，请先创建人物或更正姓名。")
+            selected.append(matches[0]["id"])
+        item["people"] = [{"id": key, "name": ids[key]["name"]} for key in sorted(set(selected))]
+    conflicts = [other for other in schedule(db, start, end) if other["id"] != item_id]
+    if not preview:
+        params = (item["title"], start, end, item["location"].strip())
+        if item_id is None:
+            item_id = db.execute("INSERT INTO item(title,start,end,location) VALUES (?,?,?,?)", params).lastrowid
+        else:
+            db.execute("UPDATE item SET title=?,start=?,end=?,location=? WHERE id=?", (*params, item_id))
+            db.execute("DELETE FROM participant WHERE item=?", (item_id,))
+        db.executemany("INSERT INTO participant VALUES (?,?)", [(item_id, p["id"]) for p in item["people"]])
+        item = schedule(db, item_id=item_id)[0]
+    return {"before": before, "item": item, "conflicts": conflicts}
+
+
+def receipt(db, request):
+    if has_table(db, "receipt"):
+        row = db.execute("SELECT * FROM receipt WHERE request=?", (request,)).fetchone()
+        if row:
+            return json.loads(row["result"])
+    return None
+
+
+def write(request, action, **args):
+    with database(write=True) as db:
+        assert db is not None
+        if request and (saved := receipt(db, request)):
+            return saved
+        if action == "person":
+            result = {"person": save_person(db, **args)}
+        elif action == "merge":
+            result = {"person": merge_people(db, **args), "sources": list(args.values())}
+        else:
+            result = change(db, **args)
+        result["action"] = action
+        if request:
+            db.execute("INSERT INTO receipt(request,action,result) VALUES (?,?,?)",
+                       (request, action, json.dumps(result, ensure_ascii=False)))
+        return result
