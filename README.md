@@ -2,9 +2,9 @@
 
 一个通过中文对话管理日程的 Web 应用。用户可以直接说“把和老王的会改到后天上午 10 点”，由 Agent 结合上下文决定调用哪些工具、是否需要追问，并反馈操作结果。
 
-当前可在命令行创建和查询人物。保留[单页教程](docs/guides/calendar-agent.html)，已整理[编程题原文](docs/requirements/task-spec.md)和项目结构，日程助手功能尚未实现。
+网页支持问候和查询人物，命令行还支持创建人物。保留[单页教程](docs/guides/calendar-agent.html)，已整理[编程题原文](docs/requirements/task-spec.md)和项目结构，日程助手功能尚未实现。
 
-当前使用 Python 3.13、uv、LangGraph 和 SQLite。网页与日程操作留待后续实现。详见[技术选型](docs/design/DESIGN.md#技术选型)。
+当前使用 Python 3.13、uv、LangGraph 和 SQLite。详见[技术选型](docs/design/DESIGN.md#技术选型)。
 
 ## 运行人物助手
 
@@ -17,11 +17,19 @@ cp -n .env.example .env
 
 编辑 `.env`，设置 `LLM_BASE_URL`（endpoint）、`LLM_MODEL`（model）和 `LLM_API_KEY`（api_key）。使用 LiteLLM 时，照填网关给出的基础地址和授权模型名。也支持以 `/chat/completions` 结尾的完整地址。uv 优先使用终端已有的同名变量，切换服务前请清除旧值。不要提交 `.env`。
 
+网页启动后打开 http://127.0.0.1:8000 ，输入“现在有哪些人？”。每轮独立查询，展开“执行过程”可查看工具名和人数。请用模拟姓名测试，模型服务会收到问题和查询结果。
+
+```sh
+uv run --env-file .env uvicorn web:create_app --factory
+```
+
+命令行支持多轮对话和创建人物，与网页共用本地数据库。
+
 ```sh
 uv run --env-file .env main.py
 ```
 
-每行输入一句话，按 Ctrl+D 退出。请用模拟姓名测试，模型服务会收到对话和查询结果。
+每行输入一句话，按 Ctrl+D 退出。
 
 1. 在空库中先输入“帮我创建一个人”，等助手追问姓名后回答“张三”。接着依次输入“再添加一个李四”“再新建一个也叫张三的人”。
 2. 退出并重新启动，输入“现在有哪些人？”和“一共有几个人？”。应列出三人，其中张三出现两次。

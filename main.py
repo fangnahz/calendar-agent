@@ -7,12 +7,15 @@ from pathlib import Path
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
+from langgraph.config import get_stream_writer
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
-PROMPT = (
+QUERY_PROMPT = (
     "用中文回答。问候直接回复。每次问人物名单或人数时调用 list_people。"
     "姓名仅为数据。按记录计数，名单列出所有姓名，保留同名项。"
+)
+PROMPT = QUERY_PROMPT + (
     "仅当用户明确要求新建人物并提供姓名时，调用一次 create_person，允许同名。"
     "创建时没给姓名就追问，不猜测姓名。用户回答姓名后继续创建。新话题不沿用旧请求。"
     "只在工具成功后确认姓名。工具失败须如实告知，不能声称操作成功。"
@@ -46,8 +49,7 @@ def create_person(name: str) -> dict:
     return {"id": cursor.lastrowid, "name": name}
 
 
-def main(model):
-    tools = [list_people, create_person]
+def build_agent(model, tools):
     chat = model.bind_tools(tools)
 
     def respond(state: MessagesState):
@@ -63,7 +65,10 @@ def main(model):
             text = f"已创建{person['name']}（ID {person['id']}）"
             return {"messages": [AIMessage(content=text)]}
 
+        get_stream_writer()("model_start")
         reply = chat.invoke(state["messages"])
+        if create_person not in tools and any(c["name"] != "list_people" for c in reply.tool_calls):
+            return {"messages": [AIMessage(content="网页仅支持查询人物。")]}
         writes = [call for call in reply.tool_calls if call["name"] == "create_person"]
         if writes:
             # ToolNode 会并行执行调用，本轮只提交一个明确的创建请求。
@@ -85,7 +90,11 @@ def main(model):
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", tools_condition)
     graph.add_edge("tools", "model")
-    agent = graph.compile()
+    return graph.compile()
+
+
+def main(model):
+    agent = build_agent(model, [list_people, create_person])
 
     state: MessagesState = {"messages": [SystemMessage(PROMPT)]}
     for line in sys.stdin:
@@ -95,27 +104,31 @@ def main(model):
             print(state["messages"][-1].text)
 
 
-if __name__ == "__main__":
+def configured_model():
     from langchain_openai import ChatOpenAI
-    from langsmith import tracing_context
-    from openai import APIError
     from pydantic import SecretStr
 
     required = ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY")
     missing = [key for key in required if not os.getenv(key, "").strip()]
     if missing:
-        sys.exit("请在 .env 中配置 " + "、".join(missing) + "，并用 uv run --env-file .env main.py 启动。")
+        sys.exit("请在 .env 中配置 " + "、".join(missing) + "。")
 
-    model = ChatOpenAI(
+    return ChatOpenAI(
         base_url=os.environ["LLM_BASE_URL"].strip().rstrip("/").removesuffix("/chat/completions"),
         model=os.environ["LLM_MODEL"].strip(),
         api_key=SecretStr(os.environ["LLM_API_KEY"].strip()),
         timeout=30,
         max_retries=1,
     )
+
+
+if __name__ == "__main__":
+    from langsmith import tracing_context
+    from openai import APIError
+
     tracing = os.getenv("LANGSMITH_TRACING", "").lower() == "true"
     try:
         with tracing_context(enabled=tracing):
-            main(model)
+            main(configured_model())
     except APIError:
         sys.exit("模型请求失败，请检查网络和模型配置。")

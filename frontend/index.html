@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>人物助手 · Calendar Agent</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: auto; padding: 0 20px; max-width: 760px; height: 100dvh;
+    display: grid; grid-template-rows: auto 1fr auto; color: #172f36;
+    background: #f8faf9; font: 16px/1.65 system-ui, sans-serif }
+  header, form { display: flex; align-items: center; gap: 12px }
+  header { padding: 20px 0; border-bottom: 1px solid #dae4e1 }
+  h1 { margin: 0; font-size: 18px }
+  small { color: #41665e; margin-left: auto }
+  main { overflow: auto; overflow-wrap: anywhere; padding: 16px 0 }
+  p { margin: 0; white-space: pre-wrap }
+  article { margin: 14px 4px 28px }
+  .user { margin-left: auto; width: fit-content; max-width: 85%; padding: 9px 16px;
+    border-radius: 18px 18px 4px; background: #dcefe9 }
+  details { color: #476361; font-size: 14px; margin-bottom: 6px }
+  summary { cursor: pointer; color: #12685b }
+  details p { border-left: 2px solid #bfdad3; margin-left: 5px; padding-left: 12px }
+  form { background: white; padding: 8px; border: 1px solid #b5cdc7; border-radius: 18px;
+    margin: 8px 0 22px; box-shadow: 0 6px 24px #1642390a }
+  form:focus-within { border-color: #137363 }
+  input, button { font: inherit; border: none; padding: 8px 12px }
+  input { flex: 1; min-width: 0; outline: none }
+  button { background: #106955; color: white; border-radius: 12px; cursor: pointer }
+  button:disabled { opacity: .6; cursor: wait }
+</style>
+<header>
+  <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+    <rect width="34" height="34" rx="10" fill="#106955"/>
+    <g fill="none" stroke="white" stroke-width="1.7" stroke-linecap="round">
+      <circle cx="17" cy="13" r="4"/><path d="M9 25c1-9 15-9 16 0"/>
+    </g>
+  </svg>
+  <h1>人物助手</h1><small>只读查询</small>
+</header>
+<main aria-label="对话" role="log">
+  <article>你好！可以问我“现在有哪些人？”或“一共有几个人？”</article>
+</main>
+<form>
+  <input aria-label="消息" placeholder="输入你的问题…" required pattern=".*\S.*" autocomplete="off">
+  <button type="submit">发送</button>
+</form>
+<template>
+  <p class="user"></p>
+  <article>
+    <details><summary>执行过程</summary></details>
+    <p></p>
+  </article>
+</template>
+<script>
+  const log = document.querySelector('main')
+  const form = document.querySelector('form')
+  const input = form.querySelector('input')
+  const send = form.querySelector('button')
+
+  form.onsubmit = async e => {
+    e.preventDefault()
+    if (send.disabled) return
+    const message = input.value.trim()
+    const turn = document.querySelector('template').content.cloneNode(true)
+    turn.querySelector('.user').textContent = message
+    const details = turn.querySelector('details')
+    const summary = turn.querySelector('summary')
+    const answer = turn.querySelector('article > p')
+    log.append(turn)
+    log.scrollTop = log.scrollHeight
+    input.value = ''
+    send.disabled = true
+    try {
+      const response = await fetch('/chat', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({message})
+      })
+      if (!response.ok) throw Error()
+      let buffer = ''
+      for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+        const frames = (buffer + chunk).split('\n\n')
+        buffer = frames.pop()
+        for (const frame of frames) {
+          const data = JSON.parse(frame.slice('data: '.length))
+          if (data.step) {
+            summary.textContent = data.step
+            const step = document.createElement('p')
+            step.textContent = data.step
+            details.append(step)
+          } else {
+            answer.textContent = data.answer
+          }
+          log.scrollTop = log.scrollHeight
+        }
+      }
+    } catch {
+      answer.textContent = '请求失败，请稍后再试。'
+    } finally {
+      details.open = false
+      summary.textContent = '执行过程'
+      send.disabled = false
+      input.focus()
+      log.scrollTop = log.scrollHeight
+    }
+  }
+</script>
+</html>
