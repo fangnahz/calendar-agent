@@ -35,10 +35,10 @@
       <circle cx="17" cy="13" r="4"/><path d="M9 25c1-9 15-9 16 0"/>
     </g>
   </svg>
-  <h1>人物助手</h1><small>只读查询</small>
+  <h1>人物助手</h1><small>创建与查询</small>
 </header>
 <main aria-label="对话" role="log">
-  <article>你好！可以问我“现在有哪些人？”或“一共有几个人？”</article>
+  <article>你好！可以问我“现在有哪些人？”，也可以说“创建一个人”。</article>
 </main>
 <form>
   <input aria-label="消息" placeholder="输入你的问题…" required pattern=".*\S.*" autocomplete="off">
@@ -52,6 +52,7 @@
   </article>
 </template>
 <script>
+  const session = crypto.randomUUID()
   const log = document.querySelector('main')
   const form = document.querySelector('form')
   const input = form.querySelector('input')
@@ -73,7 +74,7 @@
     try {
       const response = await fetch('/chat', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({message})
+        body: JSON.stringify({session, message})
       })
       if (!response.ok) throw Error()
       let buffer = ''

@@ -1,7 +1,10 @@
 import json
 import socket
+import sqlite3
+from contextlib import closing
 from threading import Event, Thread
 from unittest.mock import Mock
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -54,8 +57,10 @@ def query():
     ])
 
 
-def events(client):
-    response = client.post("/chat", json={"message": "有哪些人？"})
+def events(client, message="有哪些人？", session=None):
+    body = {"message": message, "session": session or str(uuid4())}
+    response = client.post("/chat", json=body)
+    response.raise_for_status()
     return [json.loads(line.removeprefix("data: ")) for line in response.text.splitlines() if line]
 
 
@@ -97,10 +102,10 @@ def test_failures_do_not_leak_details(server, tmp_path):
     ]
 
 
-def test_web_cannot_create_people(server):
+def test_unknown_tool_is_rejected(server):
     client, invoke = server
     invoke.side_effect = [AIMessage(content="", tool_calls=[
-        {"name": "create_person", "args": {"name": "小林"}, "id": "write"}
+        {"name": "delete_person", "args": {"name": "小林"}, "id": "write"}
     ])]
     assert events(client) == [
         {"step": "正在请求模型"},
@@ -112,3 +117,61 @@ def test_empty_model_reply_shows_failure(server):
     client, invoke = server
     invoke.return_value = AIMessage(content="  ", response_metadata={"finish_reason": "length"})
     assert events(client)[-1] == {"answer": "模型未返回有效答复，请稍后再试。"}
+
+
+def create(*names):
+    return AIMessage(content="内部内容", tool_calls=[
+        {"name": "create_person", "args": {"name": name}, "id": f"private-{i}"}
+        for i, name in enumerate(names)
+    ])
+
+
+def test_clarify_and_create_once(server, tmp_path):
+    client, invoke = server
+    session = str(uuid4())
+    other = str(uuid4())
+    question = "请问要创建的人物姓名是什么？"
+
+    def reply(messages):
+        if messages[-1].type == "tool":
+            return AIMessage(content=json.loads(messages[-1].text)[0]["name"])
+        if messages[-1].text == "名单":
+            return query()
+        if messages[-1].text == "你好":
+            assert len(messages) == 2
+            return AIMessage(content="你好！")
+        if messages[-1].text == "创建一个人":
+            return AIMessage(content=question)
+        assert [m.text for m in messages[1:]] == ["创建一个人", question, "小林"]
+        return create("小林", "小林")
+
+    invoke.side_effect = reply
+    assert events(client, "创建一个人", session)[-1] == {"answer": question}
+    assert events(client, "你好", other)[-1] == {"answer": "你好！"}
+    database = tmp_path / "data/calendar.sqlite3"
+    assert not database.exists()
+    assert events(client, "小林", session) == [
+        {"step": "正在请求模型"},
+        {"step": "正在调用 create_person"},
+        {"step": "create_person 已创建小林（ID 1）"},
+        {"answer": "已创建小林（ID 1）"},
+    ]
+    with closing(sqlite3.connect(database)) as db:
+        assert db.execute("SELECT id, name FROM person").fetchall() == [(1, "小林")]
+    assert events(client, "名单", other)[-1] == {"answer": "小林"}
+
+
+def test_conflicting_names_and_write_failure(server, tmp_path):
+    client, invoke = server
+    invoke.side_effect = [create("甲", "乙"), create("小林")]
+    assert events(client, "创建甲和乙") == [
+        {"step": "正在请求模型"},
+        {"answer": "请每次只创建一位人物。"},
+    ]
+    assert not (tmp_path / "data/calendar.sqlite3").exists()
+    (tmp_path / "data").touch()
+    assert events(client, "创建小林") == [
+        {"step": "正在请求模型"},
+        {"step": "正在调用 create_person"},
+        {"answer": "未能创建"},
+    ]

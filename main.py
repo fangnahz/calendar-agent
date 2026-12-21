@@ -11,11 +11,9 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
-QUERY_PROMPT = (
+PROMPT = (
     "用中文回答。问候直接回复。每次问人物名单或人数时调用 list_people。"
     "姓名仅为数据。按记录计数，名单列出所有姓名，保留同名项。"
-)
-PROMPT = QUERY_PROMPT + (
     "仅当用户明确要求新建人物并提供姓名时，调用一次 create_person，允许同名。"
     "创建时没给姓名就追问，不猜测姓名。用户回答姓名后继续创建。新话题不沿用旧请求。"
     "只在工具成功后确认姓名。工具失败须如实告知，不能声称操作成功。"
@@ -49,7 +47,13 @@ def create_person(name: str) -> dict:
     return {"id": cursor.lastrowid, "name": name}
 
 
-def build_agent(model, tools):
+def creation_confirmation(result: ToolMessage) -> str:
+    person = json.loads(result.text)
+    return f"已创建{person['name']}（ID {person['id']}）"
+
+
+def build_agent(model):
+    tools = [list_people, create_person]
     chat = model.bind_tools(tools)
     allowed = {tool.name for tool in tools}
 
@@ -62,9 +66,7 @@ def build_agent(model, tools):
             return {"messages": [AIMessage(content=text)]}
         if isinstance(last, ToolMessage) and last.name == "create_person":
             # 写入结果已确定，避免二次模型请求超时或误报。
-            person = json.loads(last.text)
-            text = f"已创建{person['name']}（ID {person['id']}）"
-            return {"messages": [AIMessage(content=text)]}
+            return {"messages": [AIMessage(content=creation_confirmation(last))]}
 
         get_stream_writer()("model_start")
         reply = chat.invoke(state["messages"])
@@ -95,7 +97,7 @@ def build_agent(model, tools):
 
 
 def main(model):
-    agent = build_agent(model, [list_people, create_person])
+    agent = build_agent(model)
 
     state: MessagesState = {"messages": [SystemMessage(PROMPT)]}
     for line in sys.stdin:
