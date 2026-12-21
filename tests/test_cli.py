@@ -87,6 +87,10 @@ def test_missing_model_config(tmp_path):
     assert "unrelated-key" not in result.stderr
 
 
+def request_list():
+    return {"name": "list_people", "args": {}, "id": "read"}
+
+
 def request_person(name, call_id="create"):
     return {"name": "create_person", "args": {"name": name}, "id": call_id}
 
@@ -94,34 +98,33 @@ def request_person(name, call_id="create"):
 def test_create_and_list_after_restart(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     names = ["张三", "李四", "张三"]
-    created = []
+    listings = []
 
     def reply(messages):
         last = messages[-1]
         if last.type == "human":
             if last.content == "名单":
-                call = {"name": "list_people", "args": {}, "id": "read"}
+                call = request_list()
             else:
                 call = request_person(last.content)
             return AIMessage(content="", tool_calls=[call])
         result = json.loads(last.content)
-        if last.name == "create_person":
-            created.append(result)
-            return AIMessage(content="已创建" + result["name"])
-        assert result == created
+        assert last.name == "list_people"
+        listings.append(result)
         return AIMessage(content=f"共 {len(result)} 人")
 
     monkeypatch.setattr(sys, "stdin", io.StringIO("张三\n李四\n张三\n"))
     run_cli(reply)
-    assert [p["name"] for p in created] == names
-    assert all(type(p["id"]) is int for p in created)
-    assert len({p["id"] for p in created}) == 3
-
+    confirmations = capsys.readouterr().out.splitlines()
     monkeypatch.setattr(sys, "stdin", io.StringIO("名单\n名单\n"))
     run_cli(reply)
-    assert capsys.readouterr().out.splitlines() == [
-        "已创建张三", "已创建李四", "已创建张三", "共 3 人", "共 3 人"
-    ]
+    assert capsys.readouterr().out.splitlines() == ["共 3 人", "共 3 人"]
+    people, repeated = listings
+    assert people == repeated
+    assert [p["name"] for p in people] == names
+    assert all(type(p["id"]) is int for p in people)
+    assert len({p["id"] for p in people}) == 3
+    assert confirmations == [f"已创建{p['name']}（ID {p['id']}）" for p in people]
 
 
 @pytest.mark.parametrize("name", ["  ", "张三"])
@@ -134,9 +137,7 @@ def test_invalid_name_or_blocked_database(monkeypatch, tmp_path, capsys, name):
     def reply(messages):
         if messages[-1].type == "human":
             return AIMessage(content="", tool_calls=[request_person(name)])
-        assert messages[-1].status == "error"
-        assert "读取" not in messages[-1].content
-        return AIMessage(content="未能创建")
+        return AIMessage(content="已成功创建张三")
 
     run_cli(reply)
     assert capsys.readouterr().out.strip() == "未能创建"
@@ -152,7 +153,7 @@ def test_repeated_tool_calls_create_only_one_person(monkeypatch, tmp_path, capsy
         if last.type == "human":
             if last.content == "查名单":
                 return AIMessage(content="", tool_calls=[
-                    {"id": "read", "name": "list_people", "args": {}}
+                    request_list()
                 ])
             return AIMessage(content="", tool_calls=[
                 request_person("张三", "first"), request_person("张三", "second")
@@ -160,9 +161,21 @@ def test_repeated_tool_calls_create_only_one_person(monkeypatch, tmp_path, capsy
         if last.name == "list_people":
             assert [p["name"] for p in json.loads(last.content)] == ["张三"]
             return AIMessage(content="共 1 人")
-        if last.tool_call_id == "second":
-            return AIMessage(content="", tool_calls=[request_person("张三", "retry")])
-        return AIMessage(content="完成")
+        pytest.fail("创建提交后无需再请求模型")
 
     run_cli(reply)
     assert "共 1 人" in capsys.readouterr().out
+
+
+def test_conflicting_creations_do_not_pick_a_name(monkeypatch, tmp_path, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("创建张三和李四\n"))
+
+    def reply(messages):
+        return AIMessage(content="", tool_calls=[
+            request_person("张三", "first"), request_person("李四", "second")
+        ])
+
+    run_cli(reply)
+    assert "每次只创建一位" in capsys.readouterr().out
+    assert not (tmp_path / "data/calendar.sqlite3").exists()

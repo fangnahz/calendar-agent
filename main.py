@@ -4,9 +4,8 @@ import sqlite3
 import sys
 from contextlib import closing
 from pathlib import Path
-from threading import Lock
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -51,18 +50,29 @@ def main(model):
     chat = model.bind_tools(tools)
 
     def respond(state: MessagesState):
-        return {"messages": [chat.invoke(state["messages"])]}
+        last = state["messages"][-1]
+        if isinstance(last, ToolMessage) and last.name == "create_person":
+            # 写入结果已确定，避免二次模型请求超时或误报。
+            text = "未能创建"
+            if last.status == "success":
+                person = json.loads(last.text)
+                text = f"已创建{person['name']}（ID {person['id']}）"
+            return {"messages": [AIMessage(content=text)]}
 
-    def limit_writes(request, execute):
-        call = request.tool_call
-        if call["name"] == "create_person" and not write_slot.acquire(blocking=False):
-            return ToolMessage("本轮已尝试创建，跳过重复调用。", tool_call_id=call["id"], status="error")
-        return execute(request)
+        reply = chat.invoke(state["messages"])
+        writes = [call for call in reply.tool_calls if call["name"] == "create_person"]
+        if writes:
+            # ToolNode 会并行执行调用，本轮只提交一个明确的创建请求。
+            if any(call["args"] != writes[0]["args"] for call in writes):
+                reply = AIMessage(content="请每次只创建一位人物。")
+            else:
+                reply = AIMessage(content="", tool_calls=writes[:1])
+        return {"messages": [reply]}
 
     graph = StateGraph(MessagesState)
     graph.add_node("model", respond)
     graph.add_node("tools", ToolNode(
-        tools, wrap_tool_call=limit_writes, handle_tool_errors="操作失败，请如实告知用户，不要重试。"
+        tools, handle_tool_errors="操作失败，请如实告知用户，不要重试。"
     ))
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", tools_condition)
@@ -72,8 +82,6 @@ def main(model):
     state: MessagesState = {"messages": [SystemMessage(PROMPT)]}
     for line in sys.stdin:
         if line.strip():
-            # ToolNode 可能并行执行多个调用，每条用户消息只允许一次写入尝试。
-            write_slot = Lock()
             state["messages"].append(HumanMessage(line.strip()))
             state["messages"] = agent.invoke(state)["messages"]
             print(state["messages"][-1].text)
