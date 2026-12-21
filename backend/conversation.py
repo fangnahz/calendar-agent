@@ -21,11 +21,20 @@ class Attempt:
     session: str
     key: str
     inputs: list
-    frames: SimpleQueue = field(default_factory=SimpleQueue)
+    listeners: list = field(default_factory=list)
     done: Event = field(default_factory=Event)
     writing: bool = False
     cancelled: bool = False
     finished: bool = False
+
+    def subscribe(self):
+        queue = SimpleQueue()
+        self.listeners.append(queue)
+        return iter(queue.get, None)
+
+    def publish(self, frame):
+        for queue in self.listeners:
+            queue.put(frame)
 
 
 class Conversations:
@@ -40,7 +49,7 @@ class Conversations:
                 row = db.execute("SELECT * FROM turn WHERE request=?", (key,)).fetchone()
                 return iter([{"turn": journal.public(row)}])
             old = self.active.get(session)
-            if old and old.finished:
+            if old and old.finished and not old.writing:
                 old = None
             pending = db.execute("SELECT 1 FROM turn WHERE session=? AND phase='queued'", (session,)).fetchone()
             if pending and not old:
@@ -59,16 +68,30 @@ class Conversations:
             db.commit()
             if old:
                 old.cancelled = True
-                old.frames.put({"interrupted": True})
-                old.frames.put(None)
+                old.publish({"interrupted": True})
+                old.publish(None)
                 old.done.set()
             return self.start(session, key, inputs)
 
     def start(self, session, key, inputs):
         attempt = Attempt(session, key, inputs)
         self.active[session] = attempt
+        frames = attempt.subscribe()
         Thread(target=self.run, args=(attempt,), daemon=True).start()
-        return iter(attempt.frames.get, None)
+        return frames
+
+    def watch(self, turn_id):
+        with self.lock, database() as db:
+            row = db.execute("SELECT * FROM turn WHERE id=?", (turn_id,)).fetchone()
+            if not row:
+                raise HTTPException(404)
+            attempt = self.active.get(row["session"])
+            frames = attempt.subscribe() if attempt and attempt.key == row["request"] else ()
+            snapshot = journal.public(row)
+            if snapshot["running"] and not frames:
+                snapshot.update(running=False, phase="stopped")
+        yield {"turn": snapshot}
+        yield from frames
 
     def release(self, session, cancel=False):
         with self.lock, database() as db:
@@ -84,7 +107,6 @@ class Conversations:
                                       (session, rows[0]["id"])).fetchone()
                 if previous and journal.check(previous["request"])["state"] not in ("saved", "absent"):
                     raise HTTPException(409, "请先核对上一轮写入结果")
-            previous = []
             for row in rows:
                 journal.phase(db, row["request"], "cancelled" if cancel else "merged")
             if cancel:
@@ -123,7 +145,7 @@ class Conversations:
                             self.release(attempt.session)
                     except (HTTPException, sqlite3.Error, OSError):
                         pass  # 未能自动放行时仍可从持久化队列继续。
-                    attempt.frames.put(None)
+                    attempt.publish(None)
 
     def process(self, attempt):
         key = attempt.key
@@ -151,7 +173,7 @@ class Conversations:
                 except (OSError, sqlite3.Error):
                     fields["warning"] = "历史保存失败，请保留本页结果。"
                 fields["meta"] = {**meta, "trace": list(meta["trace"]), "id": row_id, "request": key}
-                attempt.frames.put(fields)
+                attempt.publish(fields)
 
         try:
             with database() as db:
@@ -167,7 +189,10 @@ class Conversations:
                     answer = row["answer"]
                     if row["people"]:
                         answer += "\n当时的查询或方案（仅用于指代，现状须重新查询）：" + row["people"]
-                    history.extend([HumanMessage("\n".join([*previous, row["message"]])), AIMessage(answer)])
+                    message = "\n".join([*previous, row["message"]])
+                    if row["sent"] and row["sent"][:10] != datetime.now().date().isoformat():
+                        message = f"【发送于 {row['sent']}】{message}"
+                    history.extend([HumanMessage(message), AIMessage(answer)])
                     previous.clear()
                 elif row["phase"] == "stopped":
                     previous.clear()
@@ -203,7 +228,10 @@ class Conversations:
                                 meta["charts"] = [result]
                         else:
                             snapshot = value.text
-                            if tool == "preview_schedule":
+                            if tool == "compare_schedule":
+                                meta.setdefault("charts", []).append(payload)
+                                summary = f"时间比较 · {len(payload['comparison'])} 项"
+                            elif tool == "preview_schedule":
                                 meta.setdefault("charts", []).append(payload)
                                 summary = f"假设预览 · {len(payload['conflicts'])} 项重叠"
                             else:
@@ -232,12 +260,11 @@ class Conversations:
                         fields["step"] = f"{name} {answer}"
                     record(answer=answer, **fields)
                     return
-        except InterruptedError:
-            return
         except Exception:
             if attempt.cancelled:
                 return
             meta["status"] = "执行失败"
+            meta["trace"].append(["error", "处理未完成，程序已停止本次尝试"])
             if snapshot:
                 meta["status"] = "查询已返回 · 答复未收全"
             if attempt.writing:

@@ -1,7 +1,7 @@
 import pytest
 
 from backend import store
-from backend.tools import (create_person, delete_schedule, history, list_people, merge_people,
+from backend.tools import (compare_schedule, create_person, delete_schedule, history, list_people, merge_people,
                            preview_schedule, request_id, save_schedule, search_schedule)
 
 
@@ -19,6 +19,9 @@ def test_cross_midnight_preview_and_changes():
     assert review["item"]["end"] == "2026-09-05T00:30"
     other = save_schedule.invoke(dict(title="面试", start="2026-09-05T00:30"))
     assert not other["conflicts"]
+    assert compare_schedule.invoke({"item_ids": [2, 1]})["comparison"] == [review["item"], other["item"]]
+    with pytest.raises(store.Invalid):
+        compare_schedule.invoke({"item_ids": [1, 3]})
     assert len(search_schedule.invoke(dict(start="2026-09-05", end="2026-09-06"))) == 2
     args = dict(item_id=1, start="2026-09-05T00:00")
     preview = preview_schedule.invoke(args)

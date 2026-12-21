@@ -221,3 +221,24 @@ def test_registration_racing_stop(model):
                 assert saved.json() == result and result["state"] == "saved"
                 successes += 1
         assert len(client.get("/people").json()) == successes
+
+
+def test_model_success_without_a_tool_is_not_an_acknowledgement(model):
+    invoke = model.bind_tools.return_value.invoke
+    invoke.side_effect = [AIMessage(content="已合并：保留 ID 1"), AIMessage(content="已合并")]
+    with running_client(model) as client:
+        frame = chat(client, str(uuid4()), "合并 ID 1 和 ID 2")
+        assert "未执行" in frame["answer"] and "已合并" not in frame["answer"]
+        assert not frame["meta"].get("saved")
+        assert invoke.call_count == 2
+        assert client.get("/people").json() == []
+
+
+def test_chat_idempotency_without_session(model):
+    model.bind_tools.return_value.invoke.return_value = create("王明")
+    with running_client(model) as client:
+        body = {"message": "创建王明", "request": str(uuid4())}
+        for _ in range(2):
+            assert client.post("/chat", json=body).is_success
+        assert client.get("/people").json() == [{"id": 1, "name": "王明"}]
+        assert model.bind_tools.return_value.invoke.call_count == 1

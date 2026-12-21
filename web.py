@@ -42,6 +42,7 @@ class Item(BaseModel):
 def stream(frames, detailed=True):
     def events():
         for frame in frames:
+            frame = frame.copy()
             if not detailed:
                 frame.pop("meta", None)
             yield f"data: {json.dumps(frame, ensure_ascii=False)}\n\n"
@@ -68,7 +69,7 @@ def create_app(model=None):
                         attempt.cancelled = True
                 for attempt in list(conversations.active.values()):
                     if attempt.writing:
-                        await asyncio.to_thread(attempt.done.wait, 6)
+                        await asyncio.to_thread(attempt.done.wait)
 
     app = FastAPI(lifespan=lifespan)
     app.mount("/assets", StaticFiles(directory=FRONTEND), name="assets")
@@ -139,6 +140,10 @@ def create_app(model=None):
                 result.setdefault(row["session"], []).append(journal.public(row))
         return result
 
+    @app.get("/turns/{key}/events")
+    def watch(key: int):
+        return stream(conversations.watch(key))
+
     @app.get("/turns/{key}")
     async def wait_for_turn(key: int):
         with journal.database() as db:
@@ -155,7 +160,7 @@ def create_app(model=None):
 
     @app.post("/chat")
     def chat(turn: Turn):
-        frames = conversations.send(str(turn.session or uuid4()), str(turn.request or uuid4()), turn.message)
+        frames = conversations.send(str(turn.session or turn.request or uuid4()), str(turn.request or uuid4()), turn.message)
         return stream(frames, detailed=bool(turn.request))
 
     @app.post("/sessions/{session}/pending")

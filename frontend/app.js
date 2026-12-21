@@ -83,11 +83,15 @@ function execution(t) {
 
 function chart(plan,saved) {
   const node=el('div',null,'chart')
-  node.append(el('b',saved?'已保存 · 时间重叠':'假设预览 · 未提交'))
+  node.append(el('b',plan.comparison?'时间比较 · 当前快照':saved?'已保存 · 时间重叠':'假设预览 · 未提交'))
   const rows=[]
-  if (plan.before) rows.push(['原安排',plan.before,''])
-  rows.push([saved?'已安排':'假设',plan.item,saved?'':'proposal'])
-  for (const item of plan.conflicts) rows.push(['重叠',item,'other'])
+  if (plan.comparison) {
+    for (const item of plan.comparison) rows.push(['日程',item,''])
+  } else {
+    if (plan.before) rows.push(['原安排',plan.before,''])
+    rows.push([saved?'已安排':'假设',plan.item,saved?'':'proposal'])
+    for (const item of plan.conflicts) rows.push(['重叠',item,'other'])
+  }
   const time = value=>new Date(value).getTime()
   const start=Math.min(...rows.map(([,i])=>time(i.start)))
   const end=Math.max(...rows.map(([,i])=>time(i.end)))
@@ -100,12 +104,15 @@ function chart(plan,saved) {
     node.append(el('p',label+' · '+item.title+'  '+range),bar)
     Object.assign(segment.style,{left:pct(x-start),width:pct(y-x)})
     bar.append(segment)
-    if (item!==plan.before) for (const other of (item===plan.item ? plan.conflicts : [plan.item])) {
+    const others = plan.comparison || (item===plan.item ? plan.conflicts : [plan.item])
+    if (item!==plan.before) for (const other of others) {
+      if (item===other) continue
       const a=Math.max(x,time(other.start)), b=Math.min(y,time(other.end))
+      if (b<=a) continue
       const stripe=el('i',null,'stripe')
       Object.assign(stripe.style,{left:pct(a-start),width:pct(b-a)})
       bar.append(stripe)
-      if (item!==plan.item) node.append(el('small','重叠 '+(b-a)/60000+' 分钟'))
+      if (item!==plan.item && (!plan.comparison || item.id<other.id)) node.append(el('small','重叠 '+(b-a)/60000+' 分钟'))
     }
   }
   return node
@@ -126,6 +133,7 @@ function content(t) {
   }
   if (t.charts && !t.running) for (const data of t.charts) article.append(chart(data,t.saved))
   article.append(execution(t))
+  if (t.disconnected && !t.lost && !t.warning) article.append(el('small','连接曾中断 · '+(t.answer?'已取得答复':'未收到答复')))
   if (t.warning) article.append(el('div',t.warning,'warn'))
   if (t.lost) {
     const msg=el('div', t.checkState==='running'?'等待原请求完成，请勿重复提交。':'结果待核对，请勿重复提交。','warn')
@@ -179,25 +187,8 @@ function upsert(s,row) {
   return t
 }
 
-async function waitFor(s,t) {
-  if (t.watching || t.streaming) return
-  t.watching=true
-  try {
-    const response=await fetch('/turns/'+t.id,{cache:'no-store'})
-    if (!response.ok) throw Error()
-    const row=await response.json()
-    Object.assign(t,row,{lost:false})
-    remember(prefix+t.request,null)
-    if (t.saved) refresh()
-    if (s.turns.some(r=>r.phase==='queued')) await sync(s)
-  } catch {
-    t.running=false
-    t.lost=true
-    t.disconnected=true
-  } finally {
-    t.watching=false
-    render(s,true)
-  }
+function waitFor(s,t) {
+  if (!t.streaming) receive(s,t,'/turns/'+t.id+'/events',{cache:'no-store'})
 }
 async function sync(s) {
   const rows=(await read('/sessions'))[s.id]||[]
@@ -231,7 +222,7 @@ async function verify(t,stop=false) {
       if (!t.received) t.warning=text+' · 答复未收全，已核实原结果。'
     } else if (!t.answer && outcome.state==='absent') {
       t.warning=outcome.reason || '已确认未写入'
-      if (!t.phase) t.phase='cancelled'
+      if (!t.phase) t.phase='stopped'
     }
     t.lost=false
     remember(prefix+t.request,null)
@@ -245,7 +236,7 @@ async function verify(t,stop=false) {
 
 async function receive(s,t,url,options) {
   t.streaming=true
-  t.sending=true
+  t.sending=options.method==='POST'
   render(s)
   try {
     const response=await fetch(url,options)
@@ -266,8 +257,14 @@ async function receive(s,t,url,options) {
       buffer=frames.pop()
       for (const frame of frames) {
         const data=JSON.parse(frame.slice(6))
-        if (data.turn) Object.assign(t,data.turn)
-        if (data.meta) Object.assign(t,data.meta)
+        if (data.turn) {
+          Object.assign(t,data.turn)
+          if (t.saved) refresh()
+        }
+        if (data.meta) {
+          if (t.trace && t.trace.length >= data.meta.trace.length && !data.answer) continue
+          Object.assign(t,data.meta)
+        }
         if (data.step) t.steps.push(data.step)
         if (data.warning) t.warning=data.warning
         if (data.interrupted) Object.assign(t,{phase:'interrupted',running:false,open:false})
@@ -289,7 +286,7 @@ async function receive(s,t,url,options) {
     t.streaming=t.sending=false
     render(s,!!t.answer)
   }
-  if (t.lost) await verify(t)
+  if (t.lost && options.method==='POST') await verify(t)
   if (s.turns.some(r=>r.phase==='queued') && !s.turns.some(r=>r.running)) {
     try { await sync(s) } catch { $('#chatInfo').textContent='暂存消息状态待核对。' }
   }
@@ -345,8 +342,8 @@ async function boot() {
     const rows=await read('/sessions')
     for (const [id,turns] of Object.entries(rows)) {
       const s=createSession(id)
-      for (const t of turns) {
-        upsert(s,t)
+      for (const row of turns) {
+        const t=upsert(s,row)
         if (t.running) waitFor(s,t)
         if (t.phase==='stopped' && t.request) t.lost=true
       }
@@ -357,7 +354,7 @@ async function boot() {
       const s=createSession(record.session)
       let t=s.turns.find(t=>t.request===record.request)
       if (!t) t=upsert(s,{...record,steps:[]})
-      t.lost=true
+      t.lost=!t.running
       t.disconnected=true
     }
     input.disabled=$('#new').disabled=false

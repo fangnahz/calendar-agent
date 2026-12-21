@@ -36,6 +36,16 @@ def search_schedule(start: str | None = None, end: str | None = None, item_id: i
 
 
 @tool
+def compare_schedule(item_ids: list[int]) -> dict:
+    """仅比较指定日程的当前时间，返回绘制只读时间图的数据。先查询，再提供所问日程的 ID。"""
+    with store.database() as db:
+        items = [i for i in store.schedule(db) if i["id"] in item_ids]
+    if not items or len(items) != len(set(item_ids)):
+        raise store.Invalid("请先核对要比较的日程 ID。")
+    return {"comparison": items}
+
+
+@tool
 def preview_schedule(start: str, item_id: int | None = None, end: str | None = None,
                      title: str | None = None) -> dict:
     """只读推演新时间并检查重叠。已有日程传 ID 保持时长，新增假设可给标题。"""
