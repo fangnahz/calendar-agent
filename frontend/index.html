@@ -5,7 +5,23 @@
 <title>人物助手 · Calendar Agent</title>
 <style>
   * { box-sizing: border-box }
-  body { margin: auto; padding: 0 20px; max-width: 760px; height: 100dvh;
+  body { margin: 0; display: grid; height: 100dvh; min-width: 870px;
+    grid-template-columns: clamp(220px,18vw,270px) minmax(400px,1fr) clamp(250px,22vw,340px);
+    font: 15px/1.6 system-ui,sans-serif; color: #172f36 }
+  nav, aside { padding: 20px 16px; overflow: auto; background: #edf4f2 }
+  aside { background: white; border-left: 1px solid #dae4e1 }
+  h2 { font-size: 16px; margin: 0 0 16px }
+  nav button, aside button { display: block; width: 100%; margin-bottom: 6px; text-align: left }
+  div > button, aside button { background: transparent; color: inherit; overflow-wrap: anywhere }
+  button:hover { filter: brightness(.94) }
+  div > button:hover, aside button:hover { background: #e3eeeb }
+  button[aria-pressed=true] { background: #cde8df; color: #084f43; font-weight: 600 }
+  #sessions button span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  #sessions { margin-top: 18px }
+  aside header { padding-top: 0; margin-bottom: 12px }
+  aside h2 { margin: 0; flex: 1 }
+  aside header button { width: auto; margin: 0; color: #106955 }
+  section { padding: 0 clamp(18px,3vw,56px); min-height: 0;
     display: grid; grid-template-rows: auto 1fr auto; color: #172f36;
     background: #f8faf9; font: 16px/1.65 system-ui, sans-serif }
   header, form { display: flex; align-items: center; gap: 12px }
@@ -28,6 +44,12 @@
   button { background: #106955; color: white; border-radius: 12px; cursor: pointer }
   button:disabled { opacity: .6; cursor: wait }
 </style>
+<nav aria-label="会话">
+  <h2>会话</h2>
+  <button id="new" disabled>＋ 新建会话</button>
+  <div id="sessions"></div>
+</nav>
+<section>
 <header>
   <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
     <rect width="34" height="34" rx="10" fill="#106955"/>
@@ -41,9 +63,15 @@
   <article>你好！可以问我“现在有哪些人？”，也可以说“创建一个人”。</article>
 </main>
 <form>
-  <input aria-label="消息" placeholder="输入你的问题…" required pattern=".*\S.*" autocomplete="off">
-  <button type="submit">发送</button>
+  <input disabled aria-label="消息" placeholder="输入你的问题…" required pattern=".*\S.*" autocomplete="off">
+  <button type="submit" disabled>发送</button>
 </form>
+</section>
+<aside>
+  <header><h2>人物名单</h2><button id="refresh">刷新</button></header>
+  <p role="status"></p>
+  <div id="people"></div>
+</aside>
 <template>
   <p class="user"></p>
   <article>
@@ -52,57 +80,190 @@
   </article>
 </template>
 <script>
-  const session = crypto.randomUUID()
   const log = document.querySelector('main')
+  const welcome = log.firstElementChild
   const form = document.querySelector('form')
   const input = form.querySelector('input')
   const send = form.querySelector('button')
+  const start = document.querySelector('#new')
+  const people = document.querySelector('#people')
+  const unknown = '未收到完整答复，结果未确认。如果刚才请求创建人物，请先查询名单，避免重复创建。'
+  let current, selected, revision = 0
 
-  form.onsubmit = async e => {
-    e.preventDefault()
-    if (send.disabled) return
-    const message = input.value.trim()
+  async function read(url) {
+    const response = await fetch(url)
+    if (!response.ok) throw Error()
+    return response.json()
+  }
+
+  function selectPerson(id) {
+    selected = id
+    for (const button of people.children) button.ariaPressed = button.value === id
+  }
+
+  async function refresh() {
+    const request = ++revision
+    const status = document.querySelector('aside p')
+    try {
+      const rows = await read('/people')
+      if (revision !== request) return
+      status.textContent = rows.length ? '' : '暂无人物'
+      people.replaceChildren(...rows.map(person => {
+        const button = document.createElement('button')
+        button.value = person.id
+        button.textContent = 'ID ' + person.id + '　' + person.name
+        button.onclick = () => selectPerson(button.value)
+        return button
+      }))
+      selectPerson(selected)
+    } catch {
+      if (revision === request) status.textContent = '名单读取失败，数据可能过期，请刷新。'
+    }
+  }
+
+  function openChat(chat) {
+    if (current) {
+      current.draft = input.value
+      current.button.ariaPressed = false
+    }
+    current = chat
+    chat.button.ariaPressed = true
+    chat.status.textContent = chat.busy ? '执行中' : ''
+    log.replaceChildren(chat.content)
+    log.scrollTop = log.scrollHeight
+    input.value = chat.draft
+    send.disabled = chat.busy
+    input.focus()
+  }
+
+  function addChat(id, title) {
+    const button = document.createElement('button')
+    const label = document.createElement('span')
+    const status = document.createElement('small')
+    const content = document.createElement('div')
+    const chat = {id, button, label, status, content, draft: '', busy: false}
+    label.textContent = title || '新会话'
+    if (!title) content.append(welcome.cloneNode(true))
+    button.append(label, status)
+    button.onclick = () => openChat(chat)
+    document.querySelector('#sessions').prepend(button)
+    return chat
+  }
+
+  function append(chat, message) {
+    if (!chat.content.querySelector('.user')) {
+      chat.content.replaceChildren()
+      chat.label.textContent = message
+    }
     const turn = document.querySelector('template').content.cloneNode(true)
     turn.querySelector('.user').textContent = message
     const details = turn.querySelector('details')
     const summary = turn.querySelector('summary')
     const answer = turn.querySelector('article > p')
-    log.append(turn)
-    log.scrollTop = log.scrollHeight
-    input.value = ''
-    send.disabled = true
-    try {
-      const response = await fetch('/chat', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({session, message})
-      })
-      if (!response.ok) throw Error()
-      let buffer = ''
-      for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
-        const frames = (buffer + chunk).split('\n\n')
-        buffer = frames.pop()
-        for (const frame of frames) {
-          const data = JSON.parse(frame.slice('data: '.length))
-          if (data.step) {
-            summary.textContent = data.step
-            const step = document.createElement('p')
-            step.textContent = data.step
-            details.append(step)
-          }
-          if (data.answer) answer.textContent = data.answer
-          log.scrollTop = log.scrollHeight
-        }
+    chat.content.append(turn)
+    function update(data) {
+      if (data.step) {
+        summary.textContent = data.step
+        const step = document.createElement('p')
+        step.textContent = data.step
+        details.append(step)
       }
-      if (!answer.textContent) throw Error()
-    } catch {
-      answer.textContent ||= '未收到完整答复，结果未确认。如果刚才请求创建人物，请先查询名单，避免重复创建。'
-    } finally {
-      details.open = false
+      if (data.answer) answer.textContent = data.answer
+      if (data.warning && !answer.nextElementSibling) {
+        const warning = document.createElement('small')
+        warning.textContent = data.warning
+        answer.after(warning)
+      }
+      if (current === chat) log.scrollTop = log.scrollHeight
+    }
+    function restore(row) {
+      for (const step of row.steps) update({step})
+      update(row)
       summary.textContent = '执行过程'
-      send.disabled = false
-      input.focus()
+    }
+    return {update, restore, answer, details, summary}
+  }
+
+  async function execute(chat, message, pending) {
+    const turn = append(chat, message)
+    chat.busy = true
+    chat.status.textContent = '执行中'
+    if (current === chat) {
+      send.disabled = true
       log.scrollTop = log.scrollHeight
     }
+    let status = '已完成'
+    try {
+      if (pending) {
+        turn.summary.textContent = '正在恢复'
+        turn.restore(await read('/turns/' + pending.id))
+      } else {
+        const response = await fetch('/chat', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({session: chat.id, message})
+        })
+        if (response.status === 409) {
+          turn.answer.textContent = '消息未发送，当前会话仍在执行，请稍后刷新查看。'
+          if (current === chat) input.value ||= message
+          else chat.draft ||= message
+          status = '未发送'
+          return
+        }
+        if (!response.ok) throw Error()
+        let buffer = ''
+        for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+          const frames = (buffer + chunk).split('\n\n')
+          buffer = frames.pop()
+          for (const frame of frames) turn.update(JSON.parse(frame.slice('data: '.length)))
+        }
+      }
+      if (!turn.answer.textContent) throw Error()
+    } catch {
+      if (!turn.answer.textContent) {
+        status = '结果未确认'
+        turn.answer.textContent = unknown
+      }
+    } finally {
+      turn.details.open = false
+      turn.summary.textContent = '执行过程'
+      chat.busy = false
+      chat.status.textContent = current === chat ? '' : status
+      if (current === chat) {
+        send.disabled = false
+        log.scrollTop = log.scrollHeight
+      }
+      refresh()
+    }
   }
+
+  form.onsubmit = e => {
+    e.preventDefault()
+    if (send.disabled) return
+    const message = input.value.trim()
+    input.value = ''
+    input.focus()
+    execute(current, message)
+  }
+
+  start.onclick = () => openChat(addChat(crypto.randomUUID()))
+  document.querySelector('#refresh').onclick = refresh
+  refresh()
+  read('/sessions').then(sessions => {
+    let latest
+    for (const [id, rows] of Object.entries(sessions)) {
+      const chat = addChat(id, rows[0].message)
+      for (const row of rows) {
+        if (row.running) execute(chat, row.message, row)
+        else append(chat, row.message).restore({...row, answer: row.answer || unknown})
+      }
+      latest = chat
+    }
+    input.disabled = false
+    start.disabled = false
+    if (latest) openChat(latest)
+    else start.click()
+  }).catch(() => {
+    log.textContent = '会话加载失败，请刷新页面。'
+  })
 </script>
 </html>

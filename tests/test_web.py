@@ -19,8 +19,14 @@ from web import create_app
 def server(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     model = Mock()
-    with serve(create_app(model)) as url, httpx.Client(base_url=url) as client:
+    with running_client(model) as client:
         yield client, model.bind_tools.return_value.invoke
+
+
+@contextmanager
+def running_client(model):
+    with serve(create_app(model)) as url, httpx.Client(base_url=url) as client:
+        yield client
 
 
 @contextmanager
@@ -98,7 +104,7 @@ def test_failures_do_not_leak_details(server, tmp_path):
     invoke.side_effect = RuntimeError("secret")
     assert events(client) == [{"step": "正在请求模型"}, {"answer": "模型请求失败，请稍后再试。"}]
 
-    (tmp_path / "data").touch()
+    (tmp_path / "data/calendar.sqlite3").mkdir()
     invoke.side_effect = [query()]
     assert events(client) == [
         {"step": "正在请求模型"},
@@ -173,7 +179,7 @@ def test_conflicting_names_and_write_failure(server, tmp_path):
         {"answer": "请每次只创建一位人物。"},
     ]
     assert not (tmp_path / "data/calendar.sqlite3").exists()
-    (tmp_path / "data").touch()
+    (tmp_path / "data/calendar.sqlite3").mkdir()
     assert events(client, "创建小林") == [
         {"step": "正在请求模型"},
         {"step": "正在调用 create_person"},
@@ -224,7 +230,7 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
                 visible = "已创建小林（ID 1）" if confirmed else "正在调用 create_person"
                 browser_api.expect(page.get_by_text(visible, exact=True).first).to_be_visible()
                 cut.set()
-            browser_api.expect(page.locator("button")).to_be_enabled()
+            browser_api.expect(page.get_by_role("button", name="发送")).to_be_enabled()
 
         submit("你好")
         with page.expect_event("requestfailed", predicate=lambda r: r.url == f"{url}/chat", timeout=5000):
@@ -241,3 +247,210 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
         with closing(sqlite3.connect("data/calendar.sqlite3")) as db:
             assert db.execute("SELECT name FROM person").fetchall() == [("小林",)]
         browser.close()
+
+
+def test_resume_after_restart(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    from main import create_person
+
+    for _ in range(2):
+        create_person.invoke({"name": "老王"})
+    model = Mock()
+    invoke = model.bind_tools.return_value.invoke
+    invoke.side_effect = [AIMessage(content="叫什么？"), create("小林"), AIMessage(content="ID 3")]
+    session = str(uuid4())
+    with running_client(model) as client:
+        events(client, "创建一个人", session)
+    with running_client(model) as client:
+        assert client.get("/sessions").json()[session][0]["answer"] == "叫什么？"
+        assert events(client, "小林", session)[-1]["answer"] == "已创建小林（ID 3）"
+        assert [m.text for m in invoke.call_args.args[0][1:]] == ["创建一个人", "叫什么？", "小林"]
+    with running_client(model) as client:
+        assert client.get("/people").json() == [
+            {"id": 1, "name": "老王"}, {"id": 2, "name": "老王"}, {"id": 3, "name": "小林"}
+        ]
+        events(client, "刚创建的是谁？", session)
+        assert invoke.call_args.args[0][-2].text == "已创建小林（ID 3）"
+        assert invoke.call_count == 3
+
+
+def test_disconnect_during_model_does_not_stop_creation(server):
+    client, invoke = server
+    session = str(uuid4())
+    release = Event()
+
+    def delayed(messages):
+        if messages[-1].text == "你好":
+            return AIMessage(content="你好！")
+        assert release.wait(8)
+        return create("阿林")
+
+    invoke.side_effect = delayed
+    try:
+        with client.stream("POST", "/chat", json={"session": session, "message": "创建阿林"}) as response:
+            assert "正在请求模型" in next(response.iter_lines())
+        pending = client.get("/sessions").json()[session][0]
+        assert pending["message"] == "创建阿林" and pending["answer"] is None
+        assert events(client, "你好")[-1]["answer"] == "你好！"
+    finally:
+        release.set()
+    finished = client.get(f"/turns/{pending['id']}").json()
+    assert finished["answer"] == "已创建阿林（ID 1）"
+    assert client.get("/people").json() == [{"name": "阿林", "id": 1}]
+
+
+def test_workspace(server):
+    api = pytest.importorskip("playwright.sync_api")
+    from main import create_person
+
+    client, invoke = server
+    create_person.invoke({"name": "老王"})
+    release = Event()
+
+    def reply(messages):
+        texts = [m.text for m in messages[1:]]
+        if texts == ["创建一个人"]:
+            assert release.wait(15)
+            return AIMessage(content="请补姓名")
+        if texts == ["小林"]:
+            return AIMessage(content="你好，小林")
+        assert texts == ["创建一个人", "请补姓名", "小林"]
+        return create("小林")
+
+    invoke.side_effect = reply
+    with api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        page.set_default_timeout(4000)
+        page.goto(str(client.base_url))
+        box = page.get_by_role("textbox")
+
+        def send(text):
+            box.fill(text)
+            box.press("Enter")
+
+        try:
+            page.get_by_role("button", name="老王").click()
+            send("创建一个人")
+            api.expect(page.locator("summary").filter(has_text="正在请求模型")).to_be_visible()
+            box.fill("甲草稿")
+            page.get_by_role("button", name="新建会话").click()
+            api.expect(box).to_have_value("")
+            send("小林")
+            api.expect(page.get_by_text("你好，小林")).to_be_visible()
+            box.fill("乙草稿")
+        finally:
+            release.set()
+        first = page.locator("nav button").filter(has_text="创建一个人")
+        api.expect(first).to_contain_text("已完成")
+        api.expect(box).to_have_value("乙草稿")
+        api.expect(page.get_by_text("你好，小林")).to_be_visible()
+        first.click()
+        api.expect(box).to_have_value("甲草稿")
+        api.expect(page.locator("aside [aria-pressed=true]")).to_contain_text("老王")
+        send("小林")
+        api.expect(page.get_by_text("已创建小林（ID 2）", exact=True)).to_be_visible()
+        api.expect(page.locator("aside")).to_contain_text("小林")
+        page.reload()
+        page.locator("nav button").filter(has_text="小林").click()
+        api.expect(box).to_have_value("")
+        api.expect(page.get_by_text("你好，小林")).to_be_visible()
+        browser.close()
+
+
+def test_query_references_survive_restart(tmp_path, monkeypatch):
+    from main import create_person
+
+    monkeypatch.chdir(tmp_path)
+    create_person.invoke({"name": "甲"})
+    create_person.invoke({"name": "乙"})
+    model = Mock()
+    invoke = model.bind_tools.return_value.invoke
+    invoke.side_effect = [query(), AIMessage(content="甲、乙"), AIMessage(content="ID 2")]
+    session = str(uuid4())
+    with running_client(model) as client:
+        events(client, "名单", session)
+    with running_client(model) as client:
+        events(client, "刚才第二位的 ID？", session)
+        context = [m.text for m in invoke.call_args.args[0][1:-1]]
+        assert any('"id": 2' in text and "乙" in text for text in context)
+        assert client.get("/sessions").json()[session][0]["answer"] == "甲、乙"
+
+
+def test_refresh_while_running(server):
+    api = pytest.importorskip("playwright.sync_api")
+    client, invoke = server
+    release = Event()
+
+    def delayed(messages):
+        assert release.wait(12)
+        return create("小林")
+
+    invoke.side_effect = delayed
+    with api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        page.goto(str(client.base_url))
+        try:
+            page.get_by_role("textbox").fill("创建小林")
+            page.get_by_role("button", name="发送").click()
+            api.expect(page.locator("summary")).to_have_text("正在请求模型")
+            page.reload()
+            api.expect(page.locator(".user")).to_have_text("创建小林")
+            api.expect(page.get_by_role("button", name="发送")).to_be_disabled()
+        finally:
+            release.set()
+        api.expect(page.locator("article > p")).to_have_text("已创建小林（ID 1）")
+        page.close()
+        page = browser.new_page()
+        page.goto(str(client.base_url))
+        api.expect(page.locator("article > p")).to_have_text("已创建小林（ID 1）")
+        assert invoke.call_count == 1
+        browser.close()
+
+
+def test_busy_session_rejects_second_tab_without_losing_input(server):
+    api = pytest.importorskip("playwright.sync_api")
+    client, invoke = server
+    invoke.return_value = AIMessage(content="你好！")
+    events(client, "你好")
+    release = Event()
+
+    def delayed(messages):
+        assert release.wait(12)
+        return AIMessage(content="收到")
+
+    invoke.side_effect = delayed
+    with api.sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        first, second = browser.new_page(), browser.new_page()
+        for page in (first, second):
+            page.goto(str(client.base_url))
+            api.expect(page.locator("article > p")).to_have_text("你好！")
+        try:
+            first.get_by_role("textbox").fill("请稍等")
+            first.get_by_role("button", name="发送").click()
+            api.expect(first.locator("summary").last).to_have_text("正在请求模型")
+            second.get_by_role("textbox").fill("还没发送")
+            second.get_by_role("button", name="发送").click()
+            api.expect(second.get_by_role("textbox")).to_have_value("还没发送", timeout=1500)
+            api.expect(second.locator("article > p").last).to_contain_text("未发送")
+        finally:
+            release.set()
+        browser.close()
+
+
+def test_creation_confirmation_survives_history_write_failure(server, tmp_path):
+    client, invoke = server
+
+    def unavailable(messages):
+        history = tmp_path / "data/sessions.sqlite3"
+        history.rename(tmp_path / "saved")
+        history.mkdir()
+        return create("小林")
+
+    invoke.side_effect = unavailable
+    result = events(client, "创建小林")
+    assert result[-1]["answer"] == "已创建小林（ID 1）"
+    assert "历史保存失败" in result[-1]["warning"]
+    assert client.get("/people").json() == [{"id": 1, "name": "小林"}]
