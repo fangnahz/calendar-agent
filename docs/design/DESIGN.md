@@ -8,7 +8,7 @@
 
 ## 技术选型
 
-命令行使用 Python 3.13 和 uv，通过 list_people 只读查询 SQLite。
+命令行使用 Python 3.13 和 uv，通过 list_people 只读查询 SQLite。SQLite 可用 Python 标准库直接访问，无需部署数据库服务，适合单机低并发演示。
 
 | 层次 | 首版选择与理由 |
 | --- | --- |

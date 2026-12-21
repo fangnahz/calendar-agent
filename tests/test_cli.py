@@ -12,13 +12,22 @@ from langchain_core.messages import AIMessage
 from main import main
 
 
+def run_cli(reply):
+    model = Mock()
+    model.bind_tools.return_value.invoke.side_effect = reply
+    main(model)
+
+
 @pytest.mark.parametrize("people", [[], [{"id": 1, "name": "张三"}, {"id": 2, "name": "张三"}]])
 def test_list_people(monkeypatch, tmp_path, capsys, people):
+    database = tmp_path / "data/calendar.sqlite3"
+    before = None
     if people:
         (tmp_path / "data").mkdir()
-        with sqlite3.connect(tmp_path / "data/calendar.sqlite3") as db:
+        with sqlite3.connect(database) as db:
             db.execute("CREATE TABLE person(id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
             db.executemany("INSERT INTO person VALUES (:id, :name)", people)
+        before = database.read_bytes()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "stdin", io.StringIO("现在有哪些人？\n"))
 
@@ -29,18 +38,27 @@ def test_list_people(monkeypatch, tmp_path, capsys, people):
             ])
         rows = json.loads(messages[-1].content)
         assert rows == people
-        return AIMessage(content=f"目前有 {len(rows)} 人")
+        names = "、".join(row["name"] for row in rows)
+        return AIMessage(content=f"目前有 {len(rows)} 人，{names}")
 
-    model = Mock()
-    model.bind_tools.return_value.invoke.side_effect = reply
-    main(model)
-    assert f"{len(people)} 人" in capsys.readouterr().out
+    run_cli(reply)
+    output = capsys.readouterr().out
+    assert f"{len(people)} 人" in output
+    if people:
+        assert output.count("张三") == 2
+        assert database.read_bytes() == before
+    else:
+        assert not database.exists()
 
 
-def test_read_failure_after_greeting(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("blocked_path", [False, True])
+def test_read_failure_after_greeting(monkeypatch, tmp_path, capsys, blocked_path):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "data").mkdir()
-    (tmp_path / "data/calendar.sqlite3").write_bytes(b"broken database")
+    if blocked_path:
+        (tmp_path / "data").touch()
+    else:
+        (tmp_path / "data").mkdir()
+        (tmp_path / "data/calendar.sqlite3").write_bytes(b"broken database")
     monkeypatch.setattr(sys, "stdin", io.StringIO("你好\n有几个人？\n"))
 
     def reply(messages):
@@ -53,9 +71,7 @@ def test_read_failure_after_greeting(monkeypatch, tmp_path, capsys):
             {"name": "list_people", "args": {}, "id": "query"}
         ])
 
-    model = Mock()
-    model.bind_tools.return_value.invoke.side_effect = reply
-    main(model)
+    run_cli(reply)
     assert capsys.readouterr().out.splitlines() == ["你好！", "无法读取名单"]
 
 

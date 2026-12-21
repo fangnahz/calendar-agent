@@ -21,7 +21,9 @@ DB = Path("data/calendar.sqlite3")
 @tool
 def list_people() -> str:
     """读取当前所有人物，包括同名人物。"""
-    if not DB.exists():
+    try:
+        DB.stat()
+    except FileNotFoundError:
         return "[]"
     with closing(sqlite3.connect(f"file:{DB}?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
