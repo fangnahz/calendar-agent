@@ -88,15 +88,14 @@
             const step = document.createElement('p')
             step.textContent = data.step
             details.append(step)
-          } else {
-            answer.textContent = data.answer
           }
+          if (data.answer) answer.textContent = data.answer
           log.scrollTop = log.scrollHeight
         }
       }
       if (!answer.textContent) throw Error()
     } catch {
-      answer.textContent = '请求失败，请稍后再试。'
+      answer.textContent ||= '连接中断，结果未确认。请先查询名单，避免重复创建。'
     } finally {
       details.open = false
       summary.textContent = '执行过程'

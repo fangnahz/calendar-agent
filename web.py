@@ -8,7 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langgraph.graph import MessagesState
 from pydantic import BaseModel, Field
 
-from main import PROMPT, build_agent, configured_model, creation_confirmation
+from main import PROMPT, build_agent, configured_model
 
 
 class Turn(BaseModel):
@@ -33,6 +33,7 @@ def create_app(model=None):
         history = sessions.get(turn.session, [])
         user = HumanMessage(turn.message)
         state: MessagesState = {"messages": [SystemMessage(PROMPT), *history, user]}
+        created = False
         try:
             for part in agent.stream(state, stream_mode=["custom", "updates"], version="v2"):
                 if part["type"] == "custom" and part["data"] == "model_start":
@@ -45,7 +46,7 @@ def create_app(model=None):
                     if reply.status == "error":
                         continue
                     if reply.name == "create_person":
-                        yield event(step=f"create_person {creation_confirmation(reply)}")
+                        created = True
                     else:
                         yield event(step=f"list_people 返回 {len(json.loads(reply.text))} 人")
                 elif reply.tool_calls:
@@ -54,7 +55,11 @@ def create_app(model=None):
                     answer = reply.text.strip() or "模型未返回有效答复，请稍后再试。"
                     if turn.session:
                         sessions[turn.session] = [*history, user, AIMessage(content=answer)]
-                    yield event(answer=answer)
+                    # 创建详情与确认共用一帧，避免断流时只收到其中一项。
+                    if created:
+                        yield event(step=f"create_person {answer}", answer=answer)
+                    else:
+                        yield event(answer=answer)
         except Exception:
             yield event(answer="模型请求失败，请稍后再试。")
 

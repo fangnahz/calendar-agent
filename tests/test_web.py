@@ -1,7 +1,8 @@
+import asyncio
 import json
 import socket
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from threading import Event, Thread
 from unittest.mock import Mock
 from uuid import uuid4
@@ -18,14 +19,18 @@ from web import create_app
 def server(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     model = Mock()
-    app = create_app(model)
+    with serve(create_app(model)) as url, httpx.Client(base_url=url) as client:
+        yield client, model.bind_tools.return_value.invoke
+
+
+@contextmanager
+def serve(app):
     with socket.create_server(("127.0.0.1", 0)) as sock:
         runner = uvicorn.Server(uvicorn.Config(app, log_level="error"))
         thread = Thread(target=runner.run, args=([sock],))
         thread.start()
         try:
-            with httpx.Client(base_url=f"http://127.0.0.1:{sock.getsockname()[1]}") as client:
-                yield client, model.bind_tools.return_value.invoke
+            yield f"http://127.0.0.1:{sock.getsockname()[1]}"
         finally:
             runner.should_exit = True
             thread.join()
@@ -153,8 +158,7 @@ def test_clarify_and_create_once(server, tmp_path):
     assert events(client, "小林", session) == [
         {"step": "正在请求模型"},
         {"step": "正在调用 create_person"},
-        {"step": "create_person 已创建小林（ID 1）"},
-        {"answer": "已创建小林（ID 1）"},
+        {"step": "create_person 已创建小林（ID 1）", "answer": "已创建小林（ID 1）"},
     ]
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT id, name FROM person").fetchall() == [(1, "小林")]
@@ -175,3 +179,62 @@ def test_conflicting_names_and_write_failure(server, tmp_path):
         {"step": "正在调用 create_person"},
         {"answer": "未能创建"},
     ]
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
+    browser_api = pytest.importorskip("playwright.sync_api")
+    monkeypatch.chdir(tmp_path)
+    model = Mock()
+    model.bind_tools.return_value.invoke.side_effect = [
+        AIMessage(content="你好！"), create("小林"), query(), AIMessage(content="共 1 人，小林")
+    ]
+    app = create_app(model)
+
+    cut = Event()
+
+    async def interrupt(scope, receive, send):
+        async def cut_confirmation(message):
+            if "已创建".encode() in message.get("body", b""):
+                # 在提交后、首个包含创建结果的事件送达前或送达后截断响应。
+                if confirmed:
+                    await send(message)
+                assert await asyncio.to_thread(cut.wait, 10)
+                raise ConnectionResetError("private diagnostic")
+            await send(message)
+
+        await app(scope, receive, cut_confirmation)
+
+    with serve(interrupt) as url, browser_api.sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        requests = []
+
+        def record(request):
+            if request.method == "POST":
+                requests.append(request.post_data_json["message"])
+
+        page.on("request", record)
+        page.goto(url)
+
+        def submit(message):
+            page.locator("input").fill(message)
+            page.locator("input").press("Enter")
+            if message == "创建小林":
+                visible = "已创建小林（ID 1）" if confirmed else "正在调用 create_person"
+                browser_api.expect(page.get_by_text(visible, exact=True).first).to_be_visible()
+                cut.set()
+            browser_api.expect(page.locator("button")).to_be_enabled()
+
+        submit("你好")
+        submit("创建小林")
+        notice = "已创建小林（ID 1）" if confirmed else "连接中断，结果未确认。请先查询名单，避免重复创建。"
+        assert page.locator("article > p").all_text_contents() == ["你好！", notice]
+        submit("有哪些人？")
+        assert requests == ["你好", "创建小林", "有哪些人？"]
+        assert page.locator("article > p").all_text_contents() == ["你好！", notice, "共 1 人，小林"]
+        assert "list_people 返回 1 人" in page.locator("details").last.text_content()
+        assert "private" not in page.locator("main").text_content()
+        with closing(sqlite3.connect("data/calendar.sqlite3")) as db:
+            assert db.execute("SELECT name FROM person").fetchall() == [("小林",)]
+        browser.close()

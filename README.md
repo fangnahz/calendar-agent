@@ -19,6 +19,8 @@ cp -n .env.example .env
 
 网页启动后打开 http://127.0.0.1:8000 ，输入“创建一个人”，等助手追问后回答“小林”。展开“执行过程”可核对工具名、姓名和 ID。新开标签页或刷新页面会开始新会话，可输入“现在有哪些人？”查询已保存的人物。
 
+创建时如果连接中断，网页不会自动重发。看到“结果未确认”时，请先查询名单，避免重复创建。已经收到的确认会保留在原轮次。
+
 会话消息仅保存在当前服务进程内，重启后清空。请用模拟姓名测试，模型服务会收到对话和查询结果。
 
 ```sh
@@ -37,7 +39,7 @@ uv run --env-file .env main.py
 2. 退出并重新启动，输入“现在有哪些人？”和“一共有几个人？”。应列出三人，其中张三出现两次。
 3. 每条消息最多创建一人。再次发送同名创建请求会新增独立记录。首次创建时自动初始化 `data/calendar.sqlite3`，查询只读。
 
-离线执行 `uv run pytest -q`，测试使用独立临时目录和模拟模型。
+离线执行 `uv run pytest -q`，测试使用独立临时目录和模拟模型。断流测试需要 Playwright 和 Chromium，未安装 Playwright 时会跳过。首次运行可用 `uv run --with playwright playwright install chromium` 安装浏览器，再用 `uv run --with playwright pytest -q` 执行完整测试。
 
 LangSmith 追踪默认关闭。仅在使用模拟数据时，在本地设置 `LANGSMITH_API_KEY` 后运行 `LANGSMITH_TRACING=true uv run --env-file .env main.py`。检查问候只调用模型，查询包含模型请求、list_people 参数与结果、最终回复。开启追踪会将对话和工具数据发送到 LangSmith。
 
