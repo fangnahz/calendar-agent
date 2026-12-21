@@ -72,7 +72,8 @@ function pending(record, resolve) {
   const node = el('div')
   $('#pending').append(node)
   const key = prefix+record.request
-  const label = record.item ? '日程 ID '+record.item : (record.id?'改名 ID '+record.id:'新增人物')+' · '+record.name
+  const label = record.item ? '日程 ID '+record.item :
+    (record.id?'编辑人物 ID '+record.id:'新增人物')+' · '+(record.name ?? '别名')
   async function verify(stop=false) {
     const task = check(record.request, stop)
     if (!task) return
@@ -102,7 +103,7 @@ function pending(record, resolve) {
               node.textContent = label+' · 原人物已不存在'
               return
             }
-            name.value=record.name
+            name.value=record.name ?? original.name
             if (record.aliases) aliases.value=record.aliases.join('，')
             update()
             node.remove()
@@ -153,22 +154,22 @@ export function dataPanel() {
   form.onsubmit = async e => {
     e.preventDefault()
     if (locked || !dirty() || !name.value.trim()) return
-    const body = {id:selected, name:name.value.trim()}
+    const body = {id:selected}
+    if (!selected || name.value!==original.name) body.name=name.value.trim()
     if (!selected || aliases.value!==original.aliases) {
       body.aliases=aliases.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)
     }
     locked=true
     update()
     const result=await submit(body)
-    locked=false
     if (result.state==='saved') {
       const p = result.result.person
-      edit(p)
-      const message = '已保存 · '+receipt(result.result)
-      info.textContent=message
       await refresh()
-      if (selected===p.id && !dirty() && !locked) info.textContent=message
+      locked=false
+      edit(people.find(row=>row.id===p.id) || p)
+      info.textContent='已保存 · '+receipt(result.result)
     } else {
+      locked=false
       update()
       info.textContent=result.reason || '未写入，请检查姓名。'
     }

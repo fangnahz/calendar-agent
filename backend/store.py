@@ -206,7 +206,14 @@ def write(request, action, **args):
         if request and (saved := receipt(db, request)):
             return saved
         if action == "person":
+            previous = None
+            if args.get("person_id") is not None:
+                previous = next((p for p in people(db) if p["id"] == args["person_id"]), None)
+                if previous and args.get("name") is None and args.get("aliases") is not None:
+                    args["name"] = previous["name"]
             result = {"person": save_person(db, **args)}
+            if previous:
+                result["previous_person"] = previous
         elif action == "merge":
             result = {"person": merge_people(db, **args), "sources": list(args.values())}
         else:

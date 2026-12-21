@@ -26,7 +26,7 @@ class Turn(BaseModel):
 class Person(BaseModel):
     request: UUID
     id: int | None = Field(default=None, gt=0)
-    name: str
+    name: str | None = None
     aliases: list[str] | None = None
 
 

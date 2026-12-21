@@ -260,3 +260,113 @@ def test_refresh_failure_after_saved(desktop):
     page.get_by_text("重新读取").click()
     expect(page.locator("#people button")).to_have_count(2)
     assert len(client.get("/people").json()) == 2
+
+
+def test_newest_list_and_alias_only_save(desktop):
+    client, page, _ = desktop
+    create_person.invoke({"name": "王明"})
+    open_people(page, client)
+    row = page.locator("#people button")
+    row.click()
+    page.locator("#person [name=aliases]").fill("老王")
+    delayed = []
+    page.route("**/people", lambda r: delayed.append(r))
+    for _ in range(2):
+        with page.expect_request("**/people"):
+            page.locator("#refresh").click()
+    delayed[1].fulfill(json=[{"id": 1, "name": "王总"}])
+    expect(row).to_contain_text("王总")
+    delayed[0].fulfill(json=[{"id": 1, "name": "过期姓名"}])
+    page.unroute("**/people")
+    client.post("/people", json={"request": str(uuid4()), "id": 1, "name": "王总"})
+    expect(row).to_contain_text("王总")
+    page.locator("#savePerson").click()
+    expect(page.locator("#personInfo")).to_contain_text("已保存")
+    expect(page.locator("#person [name=name]")).to_have_value("王总")
+    assert client.get("/people").json() == [{"id": 1, "name": "王总", "aliases": ["老王"]}]
+
+
+def test_no_participant_loss_when_directory_fails(desktop):
+    client, page, _ = desktop
+    create_person.invoke({"name": "王明"})
+    today = str(date.today())
+    save_schedule.invoke(dict(title="评审", start=today+"T12:00", person_ids=[1]))
+    page.route("**/people", lambda r: r.abort())
+    page.goto(str(client.base_url))
+    page.locator(".event").click()
+    expect(page.locator("#saveItem")).to_be_disabled()
+    page.locator("#editor [name=title]").fill("项目评审")
+    page.locator("#saveItem").click()
+    expect(page.locator("#itemInfo")).to_contain_text("已保存")
+    result = client.get("/items", params={"start": today, "end": today+"T23:59"}).json()[0]
+    assert result["people"] == [{"id": 1, "name": "王明"}]
+
+
+def test_two_unresolved_form_submissions(desktop):
+    client, page, invoke = desktop
+    second = page.context.new_page()
+    for tab in [page, second]:
+        open_people(tab, client)
+        tab.route("**/people", lambda r: r.abort() if r.request.method == "POST" else r.continue_())
+    for tab, value in [(page, "甲"), (second, "乙")]:
+        tab.locator("#add").click()
+        tab.locator("#person [name=name]").fill(value)
+        tab.locator("#savePerson").click()
+        expect(tab.locator("#pending")).to_contain_text("结果未知")
+    page.reload()
+    page.locator("#peopleTab").click()
+    stop = page.get_by_text("核对并终止未登记请求")
+    expect(stop).to_have_count(2)
+    page.on("dialog", lambda dialog: dialog.accept())
+    stop.first.click()
+    expect(stop).to_have_count(1)
+    expect(page.locator("#add")).to_be_disabled()
+    stop.click()
+    expect(page.locator("#person [name=name]")).to_be_editable()
+    expect(page.get_by_text("恢复输入")).to_have_count(1)
+    assert client.get("/people").json() == [] and not invoke.called
+
+
+def test_queued_inputs_after_write_and_reload(desktop, monkeypatch):
+    from backend import store
+
+    client, page, invoke = desktop
+    entered, release = Event(), Event()
+    save = store.write
+
+    def delay(*args, **kwargs):
+        entered.set()
+        assert release.wait(10)
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(store, "write", delay)
+    invoke.side_effect = [create("小林"), AIMessage(content="刚才创建的是小林，ID 1")]
+    page.goto(str(client.base_url))
+    try:
+        send(page, "创建小林")
+        assert entered.wait(5)
+        send(page, "刚才是谁？")
+        send(page, "给我 ID")
+        expect(page.get_by_text("等待上一轮结果")).to_have_count(2)
+        page.reload()
+        expect(page.get_by_text("等待上一轮结果")).to_have_count(2)
+        expect(page.locator("main summary")).to_have_count(1)
+    finally:
+        release.set()
+    expect(page.locator("article > p")).to_have_text(["已创建小林（ID 1）", "刚才创建的是小林，ID 1"])
+    expect(page.locator("main summary").last).to_contain_text("合并 2 条输入")
+    assert invoke.call_count == 2
+
+
+def test_chat_lost_before_registration(desktop):
+    client, page, invoke = desktop
+    page.goto(str(client.base_url))
+    page.route("**/chat", lambda route: route.abort())
+    send(page, "创建小林")
+    expect(page.locator("main")).to_contain_text("结果待核对")
+    page.reload()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_text("核对并终止未登记请求").click()
+    expect(page.locator("main")).to_contain_text("已终止，未写入")
+    expect(page.locator("#chat button")).to_be_enabled()
+    assert client.get("/people").json() == [] and not invoke.called

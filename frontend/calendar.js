@@ -8,11 +8,12 @@ const minutes = t => Number(t.slice(11,13))*60+Number(t.slice(14))
 const percent = minutes => (minutes/1440*100)+'%'
 const weekdays = '一二三四五六日'
 let focus = day(new Date(),0), items = [], revision = 0, selected, baseline
-let people = [], saving = false, submit
+let people = [], saving = false, submit, participantDraft
 const editor = $('#editor')
 const fields = ['title','location','start','end']
 
 function choose(d) {
+  if (saving) return
   protect(dirtyItem(), () => {
     edit(null)
     focus = d
@@ -151,9 +152,8 @@ function checked() {
   return Array.from(editor.querySelectorAll(':checked'), n=>Number(n.value))
 }
 export function setPeople(rows) {
-  const ids = selected ? checked() : []
   people = rows
-  if (selected && !saving) participants(dirtyItem() ? ids : baseline.person_ids)
+  if (selected && !saving) participants(participantDraft ?? baseline.person_ids)
 }
 function changes() {
   const patch = {}
@@ -162,8 +162,7 @@ function changes() {
     const value = editor.elements.namedItem(key).value
     if (value !== baseline[key]) patch[key] = value
   }
-  const ids = checked()
-  if (String(ids)!==String(baseline.person_ids)) patch.person_ids = ids
+  if (participantDraft && String(participantDraft)!==String(baseline.person_ids)) patch.person_ids = participantDraft
   return patch
 }
 export function dirtyItem() { return Object.keys(changes()).length>0 }
@@ -176,6 +175,7 @@ function edit(item) {
   editor.hidden = !item
   for (const n of document.querySelectorAll('.event')) n.classList.toggle('selected', Number(n.dataset.id)===selected)
   if (!item) return
+  participantDraft = null
   baseline = {...item, person_ids:item.people.map(p=>p.id)}
   for (const name of fields) editor.elements.namedItem(name).value = item[name]
   $('#itemID').textContent = 'ID '+selected
@@ -201,7 +201,10 @@ export function calendar(save) {
   $('#undo').onclick = () => edit(items.find(i=>i.id===selected))
   editor.oninput = update
   editor.onchange = e => {
-    if (e.target.type==='checkbox') participants(checked())
+    if (e.target.type==='checkbox') {
+      participantDraft = checked()
+      participants(participantDraft)
+    }
     update()
   }
   editor.onsubmit = async e => {
@@ -219,7 +222,7 @@ export function calendar(save) {
       edit(item)
       focus = new Date(item.start)
       await loadCalendar(true)
-      $('#itemInfo').textContent = '已保存'+(outcome.result.conflicts.length?' · 注意时间重叠':'')
+      if (selected===item.id && !dirtyItem()) $('#itemInfo').textContent = '已保存'+(outcome.result.conflicts.length?' · 注意时间重叠':'')
     } else {
       $('#itemInfo').textContent = outcome.reason || '结果未确认，请先核对。'
     }
