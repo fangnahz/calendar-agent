@@ -8,6 +8,7 @@ const info = $('#personInfo')
 const list = $('#people')
 const prefix = 'calendar.form.'
 let people = [], selected, original, revision = 0, locked = false
+const recovering = new Set()
 const dirty = () => !form.hidden && (!selected || name.value!==original.name || aliases.value!==original.aliases)
 function update() {
   $('#add').disabled = locked
@@ -79,6 +80,10 @@ function pending(record, resolve) {
     const outcome = await task
     if (['saved','absent'].includes(outcome.state)) {
       remember(key,null)
+      if (recovering.delete(key) && !recovering.size) {
+        locked=false
+        update()
+      }
       if (resolve) {
         node.remove()
         resolve(outcome)
@@ -98,7 +103,7 @@ function pending(record, resolve) {
               return
             }
             name.value=record.name
-            aliases.value=record.aliases?.join('，') || ''
+            if (record.aliases) aliases.value=record.aliases.join('，')
             update()
             node.remove()
           }
@@ -175,10 +180,9 @@ export function dataPanel() {
     }
   })
   loadCalendar(true)
-  loadPeople().then(()=>{
-    for (const key of pendingKeys(prefix)) {
-      const record=recall(key)
-      if (record?.request) pending(record)
-    }
-  })
+  const records = pendingKeys(prefix).map(recall).filter(r=>r?.request)
+  for (const record of records) if (!record.item) recovering.add(prefix+record.request)
+  locked = !!recovering.size
+  update()
+  loadPeople().then(()=>records.forEach(record=>pending(record)))
 }

@@ -76,7 +76,7 @@ function execution(t) {
   for (const [kind,text] of trace) list.append(el('li',titles[kind]+' · '+text))
   if (!trace.length) for (const step of t.steps || []) list.append(el('li',step))
   d.append(summary)
-  if (t.merged>1) d.append(el('small','合并 '+t.merged+' 条输入'))
+  if (t.merged>1) summary.append(el('small','合并 '+t.merged+' 条输入'))
   d.append(list)
   return d
 }

@@ -125,3 +125,99 @@ def test_counts_failure_and_intercept(model):
             assert (kinds.count("model"), kinds.count("tool")) == counts
         assert "查询已返回" in result["meta"]["status"]
         assert "secret" not in client.get("/sessions").text
+
+
+@pytest.mark.parametrize("committed,cancel", [(True, False), (False, False), (True, True)])
+def test_restart_does_not_replay_pending(model, tmp_path, committed, cancel):
+    """真正停止持有 SQLite 锁的服务，分别在事务前、提交后截断。"""
+    import os
+    import socket
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    import httpx
+
+    script = """
+import sys, threading, uvicorn
+from pathlib import Path
+from unittest.mock import Mock
+from langchain_core.messages import AIMessage
+from backend import store
+from web import create_app
+original = store.write
+def gate(*args, **kwargs):
+    if sys.argv[2] == 'True':
+        original(*args, **kwargs)
+    Path('blocked').touch()
+    threading.Event().wait(30)
+store.write = gate
+model = Mock()
+model.bind_tools.return_value.invoke.return_value = AIMessage(content='',tool_calls=[
+    dict(id='call',name='create_person',args=dict(name='甲'))])
+uvicorn.run(create_app(model),port=int(sys.argv[1]),log_level='error')
+"""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    proc = subprocess.Popen([sys.executable, "-c", script, str(port), str(committed)],
+                            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])})
+    session, key = str(uuid4()), str(uuid4())
+    try:
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}") as client:
+            for _ in range(100):
+                try:
+                    if client.get("/sessions").is_success:
+                        break
+                except httpx.ConnectError:
+                    time.sleep(.05)
+            with client.stream("POST", "/chat", json=dict(message="创建甲", session=session, request=key)) as r:
+                assert "正在请求模型" in next(r.iter_lines())
+            for _ in range(100):
+                if (tmp_path / "blocked").exists():
+                    break
+                time.sleep(.02)
+            assert (tmp_path / "blocked").exists()
+            assert client.get(f"/requests/{key}").json()["state"] == ("saved" if committed else "running")
+            for text in ["名单", "还有谁"]:
+                assert chat(client, session, text)["turn"]["phase"] == "queued"
+    finally:
+        proc.kill()
+        proc.wait()
+    invoke = model.bind_tools.return_value.invoke
+    invoke.return_value = AIMessage(content="继续完成")
+    with running_client(model) as client:
+        rows = client.get("/sessions").json()[session]
+        assert [row["phase"] for row in rows] == ["stopped", "queued", "queued"]
+        assert not any(row["running"] for row in rows)
+        assert client.get(f"/requests/{key}").json()["state"] == ("saved" if committed else "absent")
+        assert not invoke.called
+        path = f"/sessions/{session}/pending?cancel={cancel}"
+        assert client.post(path).is_success
+        assert client.post(path).status_code == 409
+        assert invoke.call_count == int(not cancel)
+        if not cancel:
+            assert invoke.call_args.args[0][-1].text == "名单\n还有谁"
+        rows = client.get("/sessions").json()[session]
+        assert rows[-1]["phase"] == ("cancelled" if cancel else "done")
+        assert len(client.get("/people").json()) == int(committed)
+
+
+def test_registration_racing_stop(model):
+    with running_client(model) as client, ThreadPoolExecutor() as pool:
+        successes = 0
+        for n in range(8):
+            key = str(uuid4())
+            payload = {"request": key, "name": f"人物{n}"}
+            stop = pool.submit(client.post, f"/requests/{key}/stop")
+            saved = client.post("/people", json=payload)
+            stop.result().raise_for_status()
+            result = client.get(f"/requests/{key}").json()
+            if saved.status_code == 409:
+                assert result["state"] == "absent"
+                assert client.post("/people", json=payload).status_code == 409
+            else:
+                assert saved.json() == result and result["state"] == "saved"
+                successes += 1
+        assert len(client.get("/people").json()) == successes
