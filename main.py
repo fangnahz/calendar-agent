@@ -51,6 +51,7 @@ def create_person(name: str) -> dict:
 
 def build_agent(model, tools):
     chat = model.bind_tools(tools)
+    allowed = {tool.name for tool in tools}
 
     def respond(state: MessagesState):
         last = state["messages"][-1]
@@ -67,8 +68,8 @@ def build_agent(model, tools):
 
         get_stream_writer()("model_start")
         reply = chat.invoke(state["messages"])
-        if create_person not in tools and any(c["name"] != "list_people" for c in reply.tool_calls):
-            return {"messages": [AIMessage(content="网页仅支持查询人物。")]}
+        if any(c["name"] not in allowed for c in reply.tool_calls):
+            return {"messages": [AIMessage(content="不支持该操作。")]}
         writes = [call for call in reply.tool_calls if call["name"] == "create_person"]
         if writes:
             # ToolNode 会并行执行调用，本轮只提交一个明确的创建请求。

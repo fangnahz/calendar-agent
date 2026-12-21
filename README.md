@@ -46,10 +46,11 @@ LangSmith 追踪默认关闭。仅在使用模拟数据时，在本地设置 `LA
 | [docs/requirements/](docs/requirements/) | 编程题原文及需求资料 |
 | [docs/design/](docs/design/) | 设计决策、架构与接口说明 |
 | [docs/guides/](docs/guides/) | 教程与操作指南。下载或在本地用浏览器打开 HTML 教程 |
-| [frontend/](frontend/) | 网页对话界面，展示回复、候选日程和操作结果 |
-| [backend/](backend/) | 对话接口、Agent 决策与工具调用、日程读写 |
+| [frontend/](frontend/) | 网页对话界面，展示执行进度和答复 |
+| [web.py](web.py) | 网页入口与 SSE 对话接口 |
+| [main.py](main.py) | CLI、共享 LangGraph 图、人物工具和模型配置 |
 | [.env.example](.env.example) | 模型配置模板，仅含占位密钥 |
-| [tests/](tests/) | 验证日程操作和多轮对话，覆盖同名日程、跨天冲突和模型超时 |
+| [tests/](tests/) | CLI 和网页 HTTP 流回归测试 |
 | [DESIGN.md](docs/design/DESIGN.md) | 记录功能范围、架构和关键设计取舍 |
 
 ## 交付前检查

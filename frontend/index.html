@@ -93,6 +93,7 @@
           log.scrollTop = log.scrollHeight
         }
       }
+      if (!answer.textContent) throw Error()
     } catch {
       answer.textContent = '请求失败，请稍后再试。'
     } finally {

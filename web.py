@@ -1,5 +1,4 @@
 import json
-
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -44,7 +43,7 @@ def create_app(model=None):
                 elif reply.tool_calls:
                     yield event(step="正在调用 list_people")
                 else:
-                    yield event(answer=reply.text)
+                    yield event(answer=reply.text.strip() or "模型未返回有效答复，请稍后再试。")
         except Exception:
             yield event(answer="模型请求失败，请稍后再试。")
 

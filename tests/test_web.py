@@ -104,5 +104,11 @@ def test_web_cannot_create_people(server):
     ])]
     assert events(client) == [
         {"step": "正在请求模型"},
-        {"answer": "网页仅支持查询人物。"},
+        {"answer": "不支持该操作。"},
     ]
+
+
+def test_empty_model_reply_shows_failure(server):
+    client, invoke = server
+    invoke.return_value = AIMessage(content="  ", response_metadata={"finish_reason": "length"})
+    assert events(client)[-1] == {"answer": "模型未返回有效答复，请稍后再试。"}
