@@ -1,7 +1,7 @@
 [project]
 name = "calendar-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "中文多轮对话日程助手，支持时间推演和日程管理"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
