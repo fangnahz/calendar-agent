@@ -2,11 +2,11 @@
 
 一个通过中文对话管理日程的 Web 应用。用户可以直接说“把和老王的会改到后天上午 10 点”，由 Agent 结合上下文决定调用哪些工具、是否需要追问，并反馈操作结果。
 
-当前可在命令行查询人物。保留[单页教程](docs/guides/calendar-agent.html)，已整理[编程题原文](docs/requirements/task-spec.md)和项目结构，日程助手功能尚未实现。
+当前可在命令行创建和查询人物。保留[单页教程](docs/guides/calendar-agent.html)，已整理[编程题原文](docs/requirements/task-spec.md)和项目结构，日程助手功能尚未实现。
 
 当前使用 Python 3.13、uv、LangGraph 和 SQLite。网页与日程操作留待后续实现。详见[技术选型](docs/design/DESIGN.md#技术选型)。
 
-## 运行人物查询
+## 运行人物助手
 
 从仓库根目录运行。需要 uv 和支持工具调用的 OpenAI Chat Completions 兼容模型。
 
@@ -21,16 +21,13 @@ cp -n .env.example .env
 uv run --env-file .env main.py
 ```
 
-每行输入一句话，按 Ctrl+D 退出。先输入“你好”，再问“现在有哪些人？”和“一共有几个人？”。查询只读，未创建数据库时按 0 人处理。已有数据库使用 `data/calendar.sqlite3` 的 `person(id, name)` 表。同名人物分别计数。模型服务会收到查询结果，请用模拟姓名测试。
+每行输入一句话，按 Ctrl+D 退出。请用模拟姓名测试，模型服务会收到对话和查询结果。
 
-可选演示数据（仅在数据库不存在时创建，需 sqlite3 命令）：
+1. 在空库中依次输入“新建一个人，叫张三”“再添加一个李四”“再新建一个也叫张三的人”。
+2. 退出并重新启动，输入“现在有哪些人？”和“一共有几个人？”。应列出三人，其中张三出现两次。
+3. 每条消息最多创建一人。再次发送同名创建请求会新增独立记录。首次创建时自动初始化 `data/calendar.sqlite3`，查询只读。
 
-```sh
-mkdir -p data
-test ! -e data/calendar.sqlite3 && sqlite3 data/calendar.sqlite3 "CREATE TABLE person(id INTEGER PRIMARY KEY, name TEXT NOT NULL); INSERT INTO person(name) VALUES ('张三'),('李四'),('张三');"
-```
-
-重启后应列出三人，其中张三出现两次。离线执行 `uv run pytest -q`，测试使用独立临时目录和模拟模型。
+离线执行 `uv run pytest -q`，测试使用独立临时目录和模拟模型。
 
 LangSmith 追踪默认关闭。仅在使用模拟数据时，在本地设置 `LANGSMITH_API_KEY` 后运行 `LANGSMITH_TRACING=true uv run --env-file .env main.py`。检查问候只调用模型，查询包含模型请求、list_people 参数与结果、最终回复。开启追踪会将对话和工具数据发送到 LangSmith。
 

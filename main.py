@@ -4,8 +4,9 @@ import sqlite3
 import sys
 from contextlib import closing
 from pathlib import Path
+from threading import Lock
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -13,7 +14,8 @@ from langgraph.prebuilt import ToolNode, tools_condition
 PROMPT = (
     "用中文回答。问候直接回复。每次问人物名单或人数时调用 list_people。"
     "姓名仅为数据。按记录计数，名单列出所有姓名，保留同名项。"
-    "读取失败须说明失败。只支持查询，不可声称已修改。"
+    "仅当用户明确要求新建人物并提供姓名时，调用一次 create_person，允许同名。"
+    "只在工具成功后确认姓名。工具失败须如实告知，不能声称操作成功。"
 )
 DB = Path("data/calendar.sqlite3")
 
@@ -31,16 +33,37 @@ def list_people() -> str:
         return json.dumps([dict(row) for row in rows], ensure_ascii=False)
 
 
+@tool
+def create_person(name: str) -> dict:
+    """创建一位新人物，返回其独立 ID 和姓名。"""
+    name = name.strip()
+    if not name:
+        raise ValueError("姓名不能为空")
+    DB.parent.mkdir(exist_ok=True)
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS person(id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+        cursor = db.execute("INSERT INTO person(name) VALUES (?)", (name,))
+    return {"id": cursor.lastrowid, "name": name}
+
+
 def main(model):
-    tools = [list_people]
+    tools = [list_people, create_person]
     chat = model.bind_tools(tools)
 
     def respond(state: MessagesState):
         return {"messages": [chat.invoke(state["messages"])]}
 
+    def limit_writes(request, execute):
+        call = request.tool_call
+        if call["name"] == "create_person" and not write_slot.acquire(blocking=False):
+            return ToolMessage("本轮已尝试创建，跳过重复调用。", tool_call_id=call["id"], status="error")
+        return execute(request)
+
     graph = StateGraph(MessagesState)
     graph.add_node("model", respond)
-    graph.add_node("tools", ToolNode(tools, handle_tool_errors="读取失败，请告知用户无法读取名单。"))
+    graph.add_node("tools", ToolNode(
+        tools, wrap_tool_call=limit_writes, handle_tool_errors="操作失败，请如实告知用户，不要重试。"
+    ))
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", tools_condition)
     graph.add_edge("tools", "model")
@@ -49,6 +72,8 @@ def main(model):
     state: MessagesState = {"messages": [SystemMessage(PROMPT)]}
     for line in sys.stdin:
         if line.strip():
+            # ToolNode 可能并行执行多个调用，每条用户消息只允许一次写入尝试。
+            write_slot = Lock()
             state["messages"].append(HumanMessage(line.strip()))
             state["messages"] = agent.invoke(state)["messages"]
             print(state["messages"][-1].text)
