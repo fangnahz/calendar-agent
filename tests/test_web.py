@@ -201,7 +201,7 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
 
     async def interrupt(scope, receive, send):
         async def cut_confirmation(message):
-            if "已创建".encode() in message.get("body", b""):
+            if scope.get("path") == "/chat" and "已创建".encode() in message.get("body", b""):
                 # 在提交后、首个包含创建结果的事件送达前或送达后截断响应。
                 if confirmed:
                     await send(message)
@@ -224,8 +224,8 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
         page.goto(url)
 
         def submit(message):
-            page.locator("input").fill(message)
-            page.locator("input").press("Enter")
+            page.get_by_label("消息", exact=True).fill(message)
+            page.get_by_label("消息", exact=True).press("Enter")
             if message == "创建小林":
                 visible = "已创建小林（ID 1）" if confirmed else "正在调用 create_person"
                 browser_api.expect(page.get_by_text(visible, exact=True).first).to_be_visible()
@@ -233,14 +233,19 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
             browser_api.expect(page.get_by_role("button", name="发送")).to_be_enabled()
 
         submit("你好")
+        browser_api.expect(page.locator("article > p")).to_have_text("你好！")
         with page.expect_event("requestfailed", predicate=lambda r: r.url == f"{url}/chat", timeout=5000):
             submit("创建小林")
-        notice = "已创建小林（ID 1）" if confirmed else "未收到完整答复，结果未确认。如果刚才请求创建人物，请先查询名单，避免重复创建。"
+        notice = "已创建小林（ID 1）"
+        browser_api.expect(page.locator("article > p").last).to_have_text(notice)
+        if not confirmed:
+            browser_api.expect(page.locator("main")).to_contain_text("答复未收全")
         assert page.locator("article > p").all_text_contents() == ["你好！", notice]
         submit("有哪些人？")
+        browser_api.expect(page.locator("article > p").last).to_have_text("共 1 人，小林")
         assert requests == ["你好", "创建小林", "有哪些人？"]
         assert page.locator("article > p").all_text_contents() == ["你好！", notice, "共 1 人，小林"]
-        details = page.locator("details").last.text_content()
+        details = page.locator("main details").last.text_content()
         assert "list_people 返回 1 人" in details
         assert notice not in details and "create_person" not in details
         assert "private" not in page.locator("main").text_content()
@@ -323,16 +328,17 @@ def test_workspace(server):
         page = browser.new_page()
         page.set_default_timeout(4000)
         page.goto(str(client.base_url))
-        box = page.get_by_role("textbox")
+        box = page.get_by_label("消息", exact=True)
 
         def send(text):
             box.fill(text)
             box.press("Enter")
 
         try:
+            page.locator("#peopleTab").click()
             page.get_by_role("button", name="老王").click()
             send("创建一个人")
-            api.expect(page.locator("summary").filter(has_text="正在请求模型")).to_be_visible()
+            api.expect(page.locator("main summary").filter(has_text="正在请求模型")).to_be_visible()
             box.fill("甲草稿")
             page.get_by_role("button", name="新建会话").click()
             api.expect(box).to_have_value("")
@@ -347,7 +353,7 @@ def test_workspace(server):
         api.expect(page.get_by_text("你好，小林")).to_be_visible()
         first.click()
         api.expect(box).to_have_value("甲草稿")
-        api.expect(page.locator("aside [aria-pressed=true]")).to_contain_text("老王")
+        api.expect(page.locator("#people [aria-pressed=true]")).to_contain_text("老王")
         send("小林")
         api.expect(page.get_by_text("已创建小林（ID 2）", exact=True)).to_be_visible()
         api.expect(page.locator("aside")).to_contain_text("小林")
@@ -392,12 +398,12 @@ def test_refresh_while_running(server):
         page = browser.new_page()
         page.goto(str(client.base_url))
         try:
-            page.get_by_role("textbox").fill("创建小林")
+            page.get_by_label("消息", exact=True).fill("创建小林")
             page.get_by_role("button", name="发送").click()
-            api.expect(page.locator("summary")).to_have_text("正在请求模型")
+            api.expect(page.locator("main summary")).to_contain_text("正在请求模型")
             page.reload()
             api.expect(page.locator(".user")).to_have_text("创建小林")
-            api.expect(page.get_by_role("button", name="发送")).to_be_disabled()
+            api.expect(page.get_by_role("button", name="发送")).to_be_enabled()
         finally:
             release.set()
         api.expect(page.locator("article > p")).to_have_text("已创建小林（ID 1）")
@@ -409,7 +415,7 @@ def test_refresh_while_running(server):
         browser.close()
 
 
-def test_busy_session_rejects_second_tab_without_losing_input(server):
+def test_second_tab_can_supplement_running_attempt(server):
     api = pytest.importorskip("playwright.sync_api")
     client, invoke = server
     invoke.return_value = AIMessage(content="你好！")
@@ -417,7 +423,10 @@ def test_busy_session_rejects_second_tab_without_losing_input(server):
     release = Event()
 
     def delayed(messages):
-        assert release.wait(12)
+        if messages[-1].text == "请稍等":
+            assert release.wait(12)
+            return create("迟到")
+        assert messages[-1].text == "请稍等\n补充内容"
         return AIMessage(content="收到")
 
     invoke.side_effect = delayed
@@ -428,13 +437,13 @@ def test_busy_session_rejects_second_tab_without_losing_input(server):
             page.goto(str(client.base_url))
             api.expect(page.locator("article > p")).to_have_text("你好！")
         try:
-            first.get_by_role("textbox").fill("请稍等")
+            first.get_by_label("消息", exact=True).fill("请稍等")
             first.get_by_role("button", name="发送").click()
-            api.expect(first.locator("summary").last).to_have_text("正在请求模型")
-            second.get_by_role("textbox").fill("还没发送")
+            api.expect(first.locator("main summary").last).to_contain_text("正在请求模型")
+            second.get_by_label("消息", exact=True).fill("补充内容")
             second.get_by_role("button", name="发送").click()
-            api.expect(second.get_by_role("textbox")).to_have_value("还没发送", timeout=1500)
-            api.expect(second.locator("article > p").last).to_contain_text("未发送")
+            api.expect(second.locator("article > p").last).to_have_text("收到")
+            api.expect(first.locator("main summary").last).to_contain_text("已中断")
         finally:
             release.set()
         browser.close()

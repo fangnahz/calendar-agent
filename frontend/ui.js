@@ -1,0 +1,128 @@
+export const $ = selector => document.querySelector(selector)
+export function el(tag, text, cls) {
+  const node = document.createElement(tag)
+  if (text != null) node.textContent = text
+  if (cls) node.className = cls
+  return node
+}
+export function button(text, fn, cls) {
+  const node = el('button', text, cls)
+  node.type = 'button'
+  node.onclick = fn
+  return node
+}
+export function icon(id, cls = '') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('aria-hidden', 'true')
+  const use = document.createElementNS(svg.namespaceURI, 'use')
+  use.setAttribute('href', '#' + id)
+  svg.append(use)
+  if (cls) svg.classList.add(cls)
+  return svg
+}
+export function post(body, method = 'POST') {
+  return {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}
+}
+export async function read(url, options) {
+  const response = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(15000), ...options})
+  if (!response.ok) throw Error()
+  return response.json()
+}
+const checking = new Map()
+export function check(key, stop = false) {
+  if (checking.has(key)) return checking.get(key)
+  if (stop && !confirm('如果服务尚未登记此请求，将永久终止它，迟到的提交也不会执行。已登记的操作只核对结果。继续吗？')) return
+  const url = '/requests/' + encodeURIComponent(key)
+  const job = (stop ? read(url + '/stop', post({})) : read(url))
+    .catch(() => ({state:'unknown'})).finally(() => checking.delete(key))
+  checking.set(key, job)
+  return job
+}
+export function protect(dirty, action) {
+  if (!dirty) return action()
+  const dialog = $('#discard')
+  dialog.returnValue = 'keep'
+  dialog.onclose = () => { if (dialog.returnValue === 'drop') action() }
+  dialog.showModal()
+}
+export function remember(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, JSON.stringify(value))
+    return true
+  } catch { return false }
+}
+export function recall(key) {
+  try { return JSON.parse(localStorage.getItem(key)) } catch { return null }
+}
+export function pendingKeys(prefix) {
+  try { return Object.keys(localStorage).filter(k => k.startsWith(prefix)) } catch { return [] }
+}
+
+export function layout() {
+  const body = document.body
+  const defaults = {left:.15, right:.50, collapsed:false}
+  let layout = recall('calendar.layout') || {...defaults}
+  const clamp = (n, low, high) => Math.min(Math.max(n, low), high)
+  function apply() {
+    const w = Math.max(1081, innerWidth)
+    const l = layout.collapsed ? 0 : clamp(layout.left*w, 192, Math.min(w*.3, w-820))
+    const r = clamp(layout.right*w, 470, Math.min(w*.6, w-l-350))
+    body.classList.toggle('collapsed', layout.collapsed)
+    body.style.setProperty('--left', l+'px')
+    body.style.setProperty('--right', r+'px')
+    for (const [target,value] of [['leftSplit',l],['rightSplit',r]]) {
+      $('#'+target).setAttribute('aria-valuenow',Math.round(value/w*100))
+    }
+    $('#collapse').setAttribute('aria-expanded', !layout.collapsed)
+  }
+  function persist() { remember('calendar.layout', layout) }
+  for (const side of ['left','right']) {
+    const handle = $('#'+side+'Split')
+    function move(x) {
+      const w = innerWidth
+      if (side === 'left') layout.left = clamp(x,192,Math.min(w*.3,w-350-$('aside').offsetWidth))/w
+      else layout.right = clamp(w-x,470,Math.min(w*.6,w-350-$('nav').offsetWidth))/w
+      apply()
+    }
+    handle.onpointerdown = e => {
+      e.preventDefault()
+      handle.setPointerCapture(e.pointerId)
+      handle.onpointermove = e => move(e.clientX)
+    }
+    handle.onlostpointercapture = () => { handle.onpointermove = null; persist() }
+    handle.onkeydown = e => {
+      if (!['ArrowLeft','ArrowRight'].includes(e.key)) return
+      e.preventDefault()
+      move(handle.getBoundingClientRect().left + 4 + (e.key === 'ArrowLeft' ? -20 : 20))
+      persist()
+    }
+  }
+  $('#reset').onclick = () => { layout = {...defaults}; apply(); persist() }
+  function theme(light) {
+    body.classList.toggle('light', light)
+    $('#theme').textContent = light ? '☾ 深色' : '☼ 浅色'
+  }
+  theme(!!recall('calendar.light'))
+  $('#theme').onclick = () => {
+    theme(!body.classList.contains('light'))
+    remember('calendar.light', body.classList.contains('light'))
+  }
+  function drawer(which) {
+    $('nav').classList.toggle('drawer', which === 'nav')
+    $('aside').classList.toggle('drawer', which === 'aside')
+    $('#shade').hidden = !which
+  }
+  $('#collapse').onclick = () => {
+    if (innerWidth <= 1080) return drawer('nav')
+    layout.collapsed = !layout.collapsed
+    apply()
+    persist()
+  }
+  $('#openData').onclick = () => drawer('aside')
+  $('#closeData').onclick = $('#shade').onclick = () => drawer()
+  $('nav').addEventListener('click', e => { if (e.target.closest('button')) drawer() })
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') drawer() })
+  window.addEventListener('resize', () => { apply(); drawer() })
+  apply()
+}
