@@ -227,13 +227,16 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
             browser_api.expect(page.locator("button")).to_be_enabled()
 
         submit("你好")
-        submit("创建小林")
-        notice = "已创建小林（ID 1）" if confirmed else "连接中断，结果未确认。请先查询名单，避免重复创建。"
+        with page.expect_event("requestfailed", predicate=lambda r: r.url == f"{url}/chat", timeout=5000):
+            submit("创建小林")
+        notice = "已创建小林（ID 1）" if confirmed else "未收到完整答复，结果未确认。如果刚才请求创建人物，请先查询名单，避免重复创建。"
         assert page.locator("article > p").all_text_contents() == ["你好！", notice]
         submit("有哪些人？")
         assert requests == ["你好", "创建小林", "有哪些人？"]
         assert page.locator("article > p").all_text_contents() == ["你好！", notice, "共 1 人，小林"]
-        assert "list_people 返回 1 人" in page.locator("details").last.text_content()
+        details = page.locator("details").last.text_content()
+        assert "list_people 返回 1 人" in details
+        assert notice not in details and "create_person" not in details
         assert "private" not in page.locator("main").text_content()
         with closing(sqlite3.connect("data/calendar.sqlite3")) as db:
             assert db.execute("SELECT name FROM person").fetchall() == [("小林",)]

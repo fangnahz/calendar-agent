@@ -95,7 +95,7 @@
       }
       if (!answer.textContent) throw Error()
     } catch {
-      answer.textContent ||= '连接中断，结果未确认。请先查询名单，避免重复创建。'
+      answer.textContent ||= '未收到完整答复，结果未确认。如果刚才请求创建人物，请先查询名单，避免重复创建。'
     } finally {
       details.open = false
       summary.textContent = '执行过程'
