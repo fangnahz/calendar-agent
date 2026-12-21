@@ -242,3 +242,14 @@ def test_chat_idempotency_without_session(model):
             assert client.post("/chat", json=body).is_success
         assert client.get("/people").json() == [{"id": 1, "name": "王明"}]
         assert model.bind_tools.return_value.invoke.call_count == 1
+
+
+def test_no_delete_by_stale_id_and_manual_field_patch(model):
+    store.write("meeting", "schedule", fields={"title": "评审", "start": "2026-09-05T10:00"})
+    delete = AIMessage(content="", tool_calls=[{"name": "delete_schedule", "args": {"item_id": 1}, "id": "d"}])
+    model.bind_tools.return_value.invoke.return_value = delete
+    with running_client(model) as client:
+        frame = chat(client, str(uuid4()), "取消刚才那个会")
+        assert frame["meta"]["status"] == "未执行"
+        result = client.patch("/items/1", json={"request": str(uuid4()), "start": "2026-09-05T10:30"}).json()
+        assert result["result"]["item"]["end"] == "2026-09-05T11:00"

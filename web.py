@@ -122,7 +122,7 @@ def create_app(model=None):
         fields = item.model_dump(exclude={"request"}, exclude_none=True)
         if not fields:
             raise HTTPException(422, "没有变化")
-        return submit(str(item.request), "schedule", item_id=item_id, fields=fields)
+        return submit(str(item.request), "schedule", item_id=item_id, fields=fields, keep_duration=False)
 
     @app.get("/requests/{key}")
     def check(key: UUID):

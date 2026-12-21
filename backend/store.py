@@ -136,7 +136,7 @@ def schedule(db, start=None, end=None, item_id=None):
     return items
 
 
-def change(db, fields, item_id=None, *, preview=False, delete=False):
+def change(db, fields, item_id=None, *, preview=False, delete=False, keep_duration=True):
     before = None
     if item_id is not None:
         found = schedule(db, item_id=item_id)
@@ -153,8 +153,10 @@ def change(db, fields, item_id=None, *, preview=False, delete=False):
     item["title"] = clean(item.get("title"), "日程标题")
     if not item.get("start"):
         raise Invalid("请提供开始时间。")
+    if any(len(fields[key].strip()) <= 10 for key in ("start", "end") if key in fields):
+        raise Invalid("请同时提供日期与具体时间。")
     start = minute(item["start"])
-    if "end" not in fields and ("start" in fields or not before):
+    if "end" not in fields and (not before or (keep_duration and "start" in fields)):
         duration = (datetime.fromisoformat(before["end"]) - datetime.fromisoformat(before["start"])
                     if before else timedelta(hours=1))
         item["end"] = (datetime.fromisoformat(start) + duration).isoformat(timespec="minutes")
@@ -181,6 +183,8 @@ def change(db, fields, item_id=None, *, preview=False, delete=False):
         item["people"] = [{"id": key, "name": ids[key]["name"]} for key in sorted(set(selected))]
     conflicts = [other for other in schedule(db, start, end) if other["id"] != item_id]
     if not preview:
+        if before == item:
+            raise Invalid("日程已是这个安排，无需修改。")
         params = (item["title"], start, end, item["location"].strip())
         if item_id is None:
             item_id = db.execute("INSERT INTO item(title,start,end,location) VALUES (?,?,?,?)", params).lastrowid
