@@ -13,7 +13,7 @@ from langgraph.graph import MessagesState
 from backend import journal
 from backend.journal import database, dump
 from backend.tools import confirmation, request_id
-from main import WRITES, before_call, build_agent, system_message
+from main import WRITES, before_call, build_agent, system_message, write_result
 
 
 @dataclass
@@ -232,10 +232,11 @@ class Conversations:
                             elif tool == "delete_schedule":
                                 meta["deleted"] = True
                             meta["saved"] = True
-                            result = {"person": payload, "action": "person"} if tool == "create_person" else payload
+                            result = write_result(value)
                             meta["trace"].append(["result", confirmation(result)])
                             if result.get("conflicts"):
-                                meta["charts"] = [result]
+                                meta.setdefault("charts", []).append(result)
+                            record(step=f"{tool} {confirmation(result)}")
                         else:
                             snapshot = value.text
                             if tool == "compare_schedule":
@@ -264,11 +265,7 @@ class Conversations:
                     if not meta.get("status"):
                         meta["trace"].append(["note", "模型答复"])
                     answer = reply.text.strip() or "模型未返回有效答复，请稍后再试。"
-                    fields = {}
-                    if meta.get("saved"):
-                        name = next(t[1] for t in reversed(meta["trace"]) if t[0] == "tool")
-                        fields["step"] = f"{name} {answer}"
-                    record(answer=answer, **fields)
+                    record(answer=answer)
                     return
         except Exception:
             if attempt.cancelled:

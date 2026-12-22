@@ -144,6 +144,8 @@ def test_clarify_and_create_once(server, tmp_path):
     question = "请问要创建的人物姓名是什么？"
 
     def reply(messages):
+        if messages[-1].type == "tool" and messages[-1].name == "create_person":
+            return AIMessage(content="核对完毕")
         if messages[-1].type == "tool":
             return AIMessage(content=json.loads(messages[-1].text)[0]["name"])
         if messages[-1].text == "名单":
@@ -164,7 +166,9 @@ def test_clarify_and_create_once(server, tmp_path):
     assert events(client, "小林", session) == [
         {"step": "正在请求模型"},
         {"step": "正在调用 create_person"},
-        {"step": "create_person 已创建小林（ID 1）", "answer": "已创建小林（ID 1）"},
+        {"step": "create_person 已创建小林（ID 1）"},
+        {"step": "正在请求模型"},
+        {"answer": "已创建小林（ID 1）"},
     ]
     with closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT id, name FROM person").fetchall() == [(1, "小林")]
@@ -193,7 +197,7 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
     monkeypatch.chdir(tmp_path)
     model = Mock()
     model.bind_tools.return_value.invoke.side_effect = [
-        AIMessage(content="你好！"), create("小林"), query(), AIMessage(content="共 1 人，小林")
+        AIMessage(content="你好！"), create("小林"), AIMessage(content="核对完毕"), query(), AIMessage(content="共 1 人，小林")
     ]
     app = create_app(model)
 
@@ -201,7 +205,7 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
 
     async def interrupt(scope, receive, send):
         async def cut_confirmation(message):
-            if scope.get("path") == "/chat" and "已创建".encode() in message.get("body", b""):
+            if scope.get("path") == "/chat" and b'"answer"' in message.get("body", b"") and "已创建".encode() in message["body"]:
                 # 在提交后、首个包含创建结果的事件送达前或送达后截断响应。
                 if confirmed:
                     await send(message)
@@ -227,7 +231,7 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
             page.get_by_label("消息", exact=True).fill(message)
             page.get_by_label("消息", exact=True).press("Enter")
             if message == "创建小林":
-                visible = "已创建小林（ID 1）" if confirmed else "正在添加人物…"
+                visible = "已创建小林（ID 1）" if confirmed else "正在思考…"
                 browser_api.expect(page.get_by_text(visible, exact=True).first).to_be_visible()
                 cut.set()
             browser_api.expect(page.get_by_role("button", name="发送")).to_be_enabled()
@@ -262,21 +266,21 @@ def test_resume_after_restart(tmp_path, monkeypatch):
         create_person.invoke({"name": "老王"})
     model = Mock()
     invoke = model.bind_tools.return_value.invoke
-    invoke.side_effect = [AIMessage(content="叫什么？"), create("小林"), AIMessage(content="ID 3")]
+    invoke.side_effect = [AIMessage(content="叫什么？"), create("小林"), AIMessage(content="核对完毕"), AIMessage(content="ID 3")]
     session = str(uuid4())
     with running_client(model) as client:
         events(client, "创建一个人", session)
     with running_client(model) as client:
         assert client.get("/sessions").json()[session][0]["answer"] == "叫什么？"
         assert events(client, "小林", session)[-1]["answer"] == "已创建小林（ID 3）"
-        assert [m.text for m in invoke.call_args.args[0][1:]] == ["创建一个人", "叫什么？", "小林"]
+        assert [m.text for m in invoke.call_args_list[-2].args[0][1:]] == ["创建一个人", "叫什么？", "小林"]
     with running_client(model) as client:
         assert client.get("/people").json() == [
             {"id": 1, "name": "老王"}, {"id": 2, "name": "老王"}, {"id": 3, "name": "小林"}
         ]
         events(client, "刚创建的是谁？", session)
         assert invoke.call_args.args[0][-2].text == "已创建小林（ID 3）"
-        assert invoke.call_count == 3
+        assert invoke.call_count == 4
 
 
 def test_disconnect_during_model_does_not_stop_creation(server):
@@ -285,6 +289,8 @@ def test_disconnect_during_model_does_not_stop_creation(server):
     release = Event()
 
     def delayed(messages):
+        if messages[-1].type == "tool" and messages[-1].name == "create_person":
+            return AIMessage(content="核对完毕")
         if messages[-1].text == "你好":
             return AIMessage(content="你好！")
         assert release.wait(8)
@@ -313,6 +319,8 @@ def test_workspace(server):
     release = Event()
 
     def reply(messages):
+        if messages[-1].type == "tool" and messages[-1].name == "create_person":
+            return AIMessage(content="核对完毕")
         texts = [m.text for m in messages[1:]]
         if texts == ["创建一个人"]:
             assert release.wait(15)
@@ -389,6 +397,8 @@ def test_refresh_while_running(server):
     release = Event()
 
     def delayed(messages):
+        if messages[-1].type == "tool" and messages[-1].name == "create_person":
+            return AIMessage(content="核对完毕")
         assert release.wait(12)
         return create("小林")
 
@@ -411,7 +421,7 @@ def test_refresh_while_running(server):
         page = browser.new_page()
         page.goto(str(client.base_url))
         api.expect(page.locator("article > p")).to_have_text("已创建小林（ID 1）")
-        assert invoke.call_count == 1
+        assert invoke.call_count == 2
         browser.close()
 
 
@@ -453,6 +463,8 @@ def test_creation_confirmation_survives_history_write_failure(server, tmp_path):
     client, invoke = server
 
     def unavailable(messages):
+        if messages[-1].type == "tool" and messages[-1].name == "create_person":
+            return AIMessage(content="核对完毕")
         history = tmp_path / "data/sessions.sqlite3"
         history.rename(tmp_path / "saved")
         history.mkdir()
@@ -469,9 +481,9 @@ def test_creation_confirmation_survives_history_write_failure(server, tmp_path):
 def test_create_people_in_one_request(server, parallel):
     client, invoke = server
     names = "奥巴马，拜登，特朗普，普京，泽连斯基".split("，")
-    invoke.return_value = create(*names, names[0]) if parallel else AIMessage(content="", tool_calls=[
+    invoke.side_effect = [create(*names, names[0]) if parallel else AIMessage(content="", tool_calls=[
         {"name": "create_people", "args": {"names": names}, "id": "batch"}
-    ])
+    ]), AIMessage(content="核对完毕")]
     body = {"session": str(uuid4()), "request": str(uuid4()), "message": "创建" + "，".join(names)}
     response = client.post("/chat", json=body)
     response.raise_for_status()
@@ -481,7 +493,7 @@ def test_create_people_in_one_request(server, parallel):
         assert f"{person['name']}（ID {person['id']}）" in answer
     client.post("/chat", json=body).raise_for_status()
     assert client.get("/people").json() == expected
-    assert invoke.call_count == 1
+    assert invoke.call_count == 2
 
 
 def test_calendar_batch_atomic_undo(server):

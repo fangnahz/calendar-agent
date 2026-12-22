@@ -46,7 +46,7 @@ def send(page, text):
 def test_two_wangs_draft_and_background_update(desktop):
     client, page, invoke = desktop
     open_people(page, client)
-    invoke.side_effect = [create("老王"), query(), AIMessage(content="ID 1 王明，ID 2 老王")]
+    invoke.side_effect = [create("老王"), AIMessage(content="核对完毕"), query(), AIMessage(content="ID 1 王明，ID 2 老王")]
     send(page, "创建老王")
     expect(page.locator("#people button")).to_have_count(1)
     page.locator("#add").click()
@@ -72,7 +72,7 @@ def test_two_wangs_draft_and_background_update(desktop):
     expect(page.locator("article > p").last).to_have_text("ID 1 王明，ID 2 老王")
     assert json.loads(invoke.call_args.args[0][-1].text) == [{"id": 1, "name": "王明"}, {"id": 2, "name": "老王"}]
     expect(page.locator("article > p").first).to_have_text("已创建老王（ID 1）")
-    assert invoke.call_count == 3
+    assert invoke.call_count == 4
     second = page.context.new_page()
     open_people(second, client)
     second.locator("#people button").first.click()
@@ -101,6 +101,8 @@ def test_continuous_input_trace(desktop):
     page.goto(str(client.base_url))
 
     def slow(messages):
+        if messages[-1].type == "tool":
+            return AIMessage(content="核对完毕")
         if messages[-1].text == "创建一个人物\n叫张三\n不对，叫张小三":
             return create("张小三")
         stop.wait(10)
@@ -143,6 +145,7 @@ def test_week_preview_focus_and_history(desktop):
         call("preview_schedule", item_id=1, start=date_key+"T16:00"), AIMessage(content="重叠半小时"),
         call("preview_schedule", item_id=1, start=date_key+"T15:30"), AIMessage(content="不冲突"),
         call("search_schedule", item_id=1), call("save_schedule", item_id=1, start=date_key+"T15:30"),
+        AIMessage(content="核对完毕"),
     ]
     page.goto(str(client.base_url))
     expect(page.locator("#grid .col")).to_have_count(7)
@@ -350,7 +353,7 @@ def test_queued_inputs_after_write_and_reload(desktop, monkeypatch):
         return save(*args, **kwargs)
 
     monkeypatch.setattr(store, "write", delay)
-    invoke.side_effect = [create("小林"), AIMessage(content="刚才创建的是小林，ID 1")]
+    invoke.side_effect = [create("小林"), AIMessage(content="核对完毕"), AIMessage(content="刚才创建的是小林，ID 1")]
     page.goto(str(client.base_url))
     try:
         send(page, "创建小林")
@@ -366,7 +369,7 @@ def test_queued_inputs_after_write_and_reload(desktop, monkeypatch):
     expect(page.locator("article > p")).to_have_text(["已创建小林（ID 1）", "刚才创建的是小林，ID 1"])
     page.locator("main summary").last.click()
     expect(page.locator(".track ol").last).to_contain_text("合并 2 条输入")
-    assert invoke.call_count == 2
+    assert invoke.call_count == 3
 
 
 def test_chat_lost_before_registration(desktop):
@@ -407,8 +410,7 @@ def test_reply_progress_and_completion(desktop):
         release.set()
     expect(page.locator(".track summary")).to_have_text("查看执行过程")
     expect(page.locator(".track ol")).to_be_hidden()
-    invoke.side_effect = None
-    invoke.return_value = create("小李", "小王", "小林")
+    invoke.side_effect = [create("小李", "小王", "小林"), AIMessage(content="核对完毕")]
     send(page, "创建小李，小王，小林")
     expect(page.locator("article > p")).to_have_count(2)
     expect(page.locator(".track ol").last).to_be_hidden()
@@ -514,7 +516,8 @@ def test_chat_links_and_calendar_references(desktop):
     start = str(date.today()+timedelta(days=42))+"T14:30"
     save_schedule.invoke(dict(title="异地评审", start=start))
     invoke.side_effect = [call("search_schedule", item_id=1), AIMessage(content="六周后进行评审。"),
-                          call("search_schedule", item_id=1), call("delete_schedule", item_id=1)]
+                          call("search_schedule", item_id=1), call("delete_schedule", item_id=1),
+                          AIMessage(content="核对完毕")]
     page.goto(str(client.base_url))
     page.locator("#closeData").click()
     send(page, "评审在哪天？")

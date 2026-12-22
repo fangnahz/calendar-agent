@@ -29,6 +29,8 @@ def test_interrupt_twice(model):
     ready = [Event(), Event()]
 
     def reply(messages):
+        if messages[-1].type == "tool":
+            return AIMessage(content="核对完毕")
         text = messages[-1].text
         if "张小三" in text:
             assert text == "创建一个人物\n叫张三\n不对，叫张小三"
@@ -66,6 +68,8 @@ def test_wait_after_write(model, monkeypatch):
         return save(*args, **kwargs)
 
     def reply(messages):
+        if messages[-1].type == "tool":
+            return AIMessage(content="核对完毕")
         if len(messages) == 2:
             return create("王明")
         assert messages[-1].text == "刚才建了谁？\n给我 ID"
@@ -91,7 +95,7 @@ def test_wait_after_write(model, monkeypatch):
 
 
 def test_form_and_chat_receipts(model):
-    model.bind_tools.return_value.invoke.side_effect = [create("老王"), create("老王")]
+    model.bind_tools.return_value.invoke.side_effect = [create("老王"), AIMessage(content="核对完毕")]
     key, session, other = [str(uuid4()) for _ in range(3)]
     with running_client(model) as client, ThreadPoolExecutor() as pool:
         body = {"request": key, "name": " 老王 "}
@@ -111,15 +115,16 @@ def test_form_and_chat_receipts(model):
         assert client.post(f"/requests/{late}/stop").json()["state"] == "absent"
         assert client.post("/people", json=dict(body, request=late)).status_code == 409
         assert client.post(f"/requests/{other}/stop").json()["state"] == "saved"
-        assert model.bind_tools.return_value.invoke.call_count == 1
+        assert model.bind_tools.return_value.invoke.call_count == 2
 
 
 def test_counts_failure_and_intercept(model):
     model.bind_tools.return_value.invoke.side_effect = [
-        create(" "), create("甲", "乙"), create("甲", "甲"), query(), RuntimeError("secret")
+        create(" "), create("甲", "乙"), AIMessage(content="核对完毕"),
+        create("甲", "甲"), AIMessage(content="核对完毕"), query(), RuntimeError("secret")
     ]
     with running_client(model) as client:
-        for counts in [(1, 0), (1, 1), (1, 1), (2, 1)]:
+        for counts in [(1, 0), (2, 1), (2, 1), (2, 1)]:
             result = chat(client, str(uuid4()), "测试")
             kinds = [pair[0] for pair in result["meta"]["trace"]]
             assert (kinds.count("model"), kinds.count("tool")) == counts
@@ -235,13 +240,13 @@ def test_model_success_without_a_tool_is_not_an_acknowledgement(model):
 
 
 def test_chat_idempotency_without_session(model):
-    model.bind_tools.return_value.invoke.return_value = create("王明")
+    model.bind_tools.return_value.invoke.side_effect = [create("王明"), AIMessage(content="核对完毕")]
     with running_client(model) as client:
         body = {"message": "创建王明", "request": str(uuid4())}
         for _ in range(2):
             assert client.post("/chat", json=body).is_success
         assert client.get("/people").json() == [{"id": 1, "name": "王明"}]
-        assert model.bind_tools.return_value.invoke.call_count == 1
+        assert model.bind_tools.return_value.invoke.call_count == 2
 
 
 def test_no_delete_by_stale_id_and_manual_field_patch(model):
@@ -257,7 +262,7 @@ def test_no_delete_by_stale_id_and_manual_field_patch(model):
 
 def test_batch_receipt_after_restart(model):
     key = str(uuid4())
-    model.bind_tools.return_value.invoke.return_value = create("甲", "乙")
+    model.bind_tools.return_value.invoke.side_effect = [create("甲", "乙"), AIMessage(content="核对完毕")]
     with running_client(model) as client:
         result = chat(client, str(uuid4()), "创建甲，乙", key)
         tools = [value for kind, value in result["meta"]["trace"] if kind == "tool"]

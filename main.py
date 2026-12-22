@@ -11,7 +11,9 @@ from langgraph.config import get_stream_writer
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import tools_condition
 
-from backend.store import DB, Invalid
+from pydantic import ValidationError
+
+from backend.store import DB, Invalid, Operation
 from backend.tools import (compare_schedule, confirmation, create_people, create_person, delete_schedule, history, list_people,
                            merge_people, preview_schedule, request_id, save_schedule, search_schedule)
 
@@ -21,8 +23,10 @@ PROMPT = """你是中文个人日程助手。用简短自然的中文回答，�
 - 仅当明确要求新建人物且给出姓名时执行，允许同名。单人用 create_person，多人必须一次调用 create_people，names 按顺序列全所有人，不得只取第一位或拼成一个姓名。例如“创建小李，小王，小林”传 ["小李","小王","小林"]。没给姓名先追问，下一条补名可继续。换话题则放弃旧请求。写入成功后的更正不能自动新建、改名或撤销，请询问。用户明确要求合并两个 ID 时必须发起 merge_people 工具调用。包括历史中的“已合并”等文字在内，所有写入确认由应用生成，严禁模仿这些确认。
 - 日程的查询、修改、删除和假设先 search_schedule 取最新候选，按人物（含别名，必要时查名单）、时间、地点、标题和对话中正在讨论的任务综合判断。指代不清列出候选 ID 和时间追问，没找到要说明。切勿编造 ID 或把人物 ID 当日程 ID。
 - 日期时间为本地 YYYY-MM-DDTHH:MM。按消息发送时的日期理解相对时间，周一为周首，查询一天截止次日零点。创建需要标题和开始时间，缺信息就追问。没有结束时间默认一小时。改开始时间保留时长，只提交要求变化的字段。参与人用 names 或经核实的 person_ids，重名须澄清。
-- “如果、假设、会怎样、那四点呢”等仅讨论，调用 preview_schedule，说明未修改、影响和重叠时段。比较多个方案可连续推演，每次一个。比较已有日程时间、检查有没有冲突或展示时间图时用 compare_schedule。仅在用户明确授权实际执行时才调用 save_schedule 或 delete_schedule，确认上一方案时重新检查目标和时间。允许重叠并提醒。每轮只写一项日程。
-- 问发生过哪些操作时用 history，对照会话区分假设和已提交的变化。没有写入凭据不得声称成功。不重复失败的请求。"""
+- “如果、假设、会怎样、那四点呢”等仅讨论，调用 preview_schedule，说明未修改、影响和重叠时段。比较多个方案可连续推演，每次一个。比较已有日程时间、检查有没有冲突或展示时间图时用 compare_schedule。仅在用户明确授权实际执行时才调用 save_schedule 或 delete_schedule，确认上一方案时重新检查目标和时间。允许重叠并提醒。每次调用只写一项日程，多项按依赖顺序分步执行。
+- 问发生过哪些操作时用 history，对照会话区分假设和已提交的变化。没有写入凭据不得声称成功。不重复失败的请求。参数错误可根据用户原话纠正，不猜测缺失信息。
+- 每次工具返回后，重新对照本轮完整要求，逐项核对对象、动作、数量和真实结果。只完成一部分时继续调用工具，批量遗漏的人物只补缺少的名字。不同类型操作分步提议。不得重复已提交的写入。
+- 只有全部完成、需要用户补充或无法继续时才停止调用。程序自动列出全部写入回执，纯写入完成时只回复“核对完毕”。如还有查询需回答、未完成项或需澄清的内容，直接给出这些内容，不复述回执。"""
 
 
 def system_message():
@@ -34,6 +38,55 @@ WRITES = {"create_person", "create_people", "save_schedule", "delete_schedule", 
 before_call = ContextVar("before_call", default=lambda name: None)
 
 
+MAX_TOOLS = 20
+CREATE = {"create_person", "create_people"}
+
+
+def current_turn(messages):
+    start = next(i for i in range(len(messages)-1, -1, -1) if isinstance(messages[i], HumanMessage))
+    return messages[start+1:]
+
+
+def write_result(message):
+    value = json.loads(message.text)
+    return {"person": value, "action": "person"} if message.name == "create_person" else value
+
+
+def signature(call):
+    args = {k: v for k, v in call["args"].items() if v is not None}
+    return call["name"], json.dumps(args, sort_keys=True, ensure_ascii=False)
+
+
+def pending_calls(calls, created, attempted):
+    """只合并独立的人物创建。其余写入逐步决策，避免盲目执行依赖旧状态的提议。"""
+    pending = []
+    names = []
+    for call in calls:
+        if call["name"] in CREATE:
+            args = call["args"]
+            group = [args.get("name")] if call["name"] == "create_person" else args.get("names")
+            if not isinstance(group, list) or not group or any(
+                not isinstance(n, str) or not n.strip() for n in group
+            ):
+                raise Invalid("请问要创建的人物姓名是什么？")
+            if not names:
+                pending.append(call)
+            names.extend(n.strip() for n in group)
+        elif signature(call) not in attempted and not any(signature(c) == signature(call) for c in pending):
+            pending.append(call)
+    if names:
+        index = next(i for i, c in enumerate(pending) if c["name"] in CREATE)
+        first = pending.pop(index)
+        unique = [n for n in dict.fromkeys(names) if n not in created]
+        if unique:
+            proposed = ({**first, "name": "create_person", "args": {"name": unique[0]}} if len(unique) == 1
+                        else {**first, "name": "create_people", "args": {"names": unique}})
+            if signature(proposed) not in attempted:
+                pending.insert(index, proposed)
+    reads = [c for c in pending if c["name"] not in WRITES]
+    return reads or pending[:1]
+
+
 def build_agent(model):
     tools = [list_people, create_person, create_people, merge_people, search_schedule,
              preview_schedule, compare_schedule, save_schedule, delete_schedule, history]
@@ -43,34 +96,69 @@ def build_agent(model):
     def respond(state: MessagesState):
         emit = get_stream_writer()
 
+        messages = state["messages"]
+        turn = current_turn(messages)
+        observations = [m for m in turn if isinstance(m, ToolMessage)]
+        saved = [write_result(m) for m in observations if m.name in WRITES and m.status == "success"]
+        created = {p["name"] for r in saved if r["action"] in ("person", "people")
+                   for p in (r["people"] if "people" in r else [r["person"]])}
+        receipts = [confirmation(r) for r in saved]
+
         def program(text, status="已答复"):
-            if status != "已保存":
+            if text:
                 emit(("note", text))
             emit(("program", status))
-            return {"messages": [AIMessage(content=text)]}
+            answer = "\n".join([*receipts, text] if text else receipts)
+            return {"messages": [AIMessage(content=answer)]}
 
-        last = state["messages"][-1]
-        if isinstance(last, ToolMessage):
-            if last.status == "error":
-                return program(last.text, "执行失败")
-            if last.name in WRITES:
-                result = json.loads(last.text)
-                if last.name == "create_person":
-                    result = {"person": result, "action": "person"}
-                return program(confirmation(result), "已保存")
-
-        messages = state["messages"]
+        fatal = next((m for m in observations if m.status == "error" and not m.artifact), None)
+        if fatal:
+            return program(fatal.text, "执行失败")
         candidates = set()
-        for message in reversed(messages):
-            if isinstance(message, HumanMessage):
-                break
-            if isinstance(message, ToolMessage) and message.name == "search_schedule" and message.status == "success":
-                candidates.update(item["id"] for item in json.loads(message.text))
+        attempted = set()
+        # 相同读取在数据改变后仍可重新发起。写入去重覆盖整轮。
+        reads = set()
+        for message in turn:
+            if isinstance(message, AIMessage):
+                for c in message.tool_calls:
+                    (attempted if c["name"] in WRITES else reads).add(signature(c))
+            if isinstance(message, ToolMessage) and message.status == "success":
+                if message.name in WRITES:
+                    reads.clear()
+                if message.name == "search_schedule":
+                    candidates.update(item["id"] for item in json.loads(message.text))
+        if observations:
+            emit(("note", f"核对本轮目标 · 已提交 {len(saved)} 次写入"))
         rechecking = False
         while True:
             before_call.get()("model")
             emit("model_start")
-            reply = chat.invoke(messages)
+            try:
+                reply = chat.invoke(messages)
+            except Exception:
+                if not saved:
+                    raise
+                return program("后续核对失败，请检查是否还有未完成的要求。", "已保存 · 答复未收全")
+            if reply.tool_calls and not reply.invalid_tool_calls:
+                if any(c["name"] not in available for c in reply.tool_calls):
+                    return program("不支持该操作。", "未执行")
+                emit(("note", "提议 " + "、".join(c["name"] for c in reply.tool_calls)))
+                try:
+                    calls = pending_calls(reply.tool_calls, created, attempted | reads)
+                except Invalid as error:
+                    return program(str(error), "等待补充姓名")
+                if not calls:
+                    if rechecking:
+                        return program("重复操作已拦截，请核对剩余要求。", "已停止")
+                    rechecking = True
+                    emit(("note", "拦截重复操作，重新核对剩余要求"))
+                    messages = [*messages, SystemMessage("提议与本轮已尝试的操作重复。请检查结果，只处理剩余事项或结束。")]
+                    continue
+                if len(calls) != len(reply.tool_calls):
+                    emit(("note", "合并或筛选提议，其余操作按结果重新判断"))
+                if len(observations) + len(calls) > MAX_TOOLS:
+                    return program("已达到本轮工具调用上限，请核对剩余要求。", "已停止")
+                reply = AIMessage(content="", tool_calls=calls)
             if any(c["name"] in {"save_schedule", "delete_schedule"}
                    and c["args"].get("item_id") is not None
                    and c["args"]["item_id"] not in candidates for c in reply.tool_calls):
@@ -86,7 +174,13 @@ def build_agent(model):
                 reply.text,
             ):
                 break
-            if isinstance(last, ToolMessage) and last.name == "history":
+            if saved:
+                if rechecking:
+                    return program("请根据以上回执核对剩余要求。", "已保存 · 答复未收全")
+                rechecking = True
+                messages = [*messages, SystemMessage("应用会展示成功回执。再核对有无遗漏，继续执行或只回答未解决的问题，全部完成只回复核对完毕。")]
+                continue
+            if observations and observations[-1].name == "history":
                 break
             if rechecking:
                 return program("本轮未执行写入，无法确认变更。请核对当前数据。", "未执行")
@@ -96,64 +190,45 @@ def build_agent(model):
                 "本轮尚未写入。请独立复核用户最后的请求。用户明确要求写入时须实际调用相应工具；"
                 "如仅查询、假设或指代不清，查证后回答或追问，不得声称刚刚完成了操作。"
             )]
-        calls = reply.tool_calls
         if reply.invalid_tool_calls:
             return program("工具参数不完整，请补充要求。", "未执行")
-        if not calls:
-            return {"messages": [reply]}
-        if any(c["name"] not in available for c in calls):
-            return program("不支持该操作。", "未执行")
-        emit(("note", "提议 " + "、".join(c["name"] for c in calls)))
-        writes = [c for c in calls if c["name"] in WRITES]
-        if writes:
-            first = writes[0]
-            if len(writes) != len(calls):
-                return program("请先完成查询，再确认要执行的操作。", "未执行")
-            if all(c["name"] in {"create_person", "create_people"} for c in writes):
-                # 一个请求只产生一份回执。兼容模型并列提议多个单人工具。
-                names = []
-                for call in writes:
-                    args = call["args"]
-                    group = [args.get("name")] if call["name"] == "create_person" else args.get("names")
-                    if not isinstance(group, list) or not group or any(
-                        not isinstance(n, str) or not n.strip() for n in group
-                    ):
-                        return program("请问要创建的人物姓名是什么？", "等待补充姓名")
-                    names.extend(n.strip() for n in group)
-                unique = list(dict.fromkeys(names))
-                if len(unique) < len(names):
-                    emit(("note", "相同提议已合并"))
-                if len(unique) > 1:
-                    calls = [{**first, "name": "create_people", "args": {"names": unique}}]
-                else:
-                    calls = [{**first, "name": "create_person", "args": {"name": unique[0]}}]
-            elif any(c["name"] != first["name"] or c["args"] != first["args"] for c in writes):
-                return program("请每次只修改一项。", "未执行")
-        if all(c["args"] == calls[0]["args"] and c["name"] == calls[0]["name"] for c in calls):
-            if len(calls) > 1:
-                emit(("note", "相同提议已合并"))
-            calls = calls[:1]
-        return {"messages": [AIMessage(content="", tool_calls=calls)]}
+        if not reply.tool_calls and saved:
+            extra = reply.text.strip()
+            if extra.rstrip("。！.!") == "核对完毕":
+                extra = ""
+            return program(extra, "已保存")
+        return {"messages": [reply]}
 
     def execute(state: MessagesState):
         last = state["messages"][-1]
         assert isinstance(last, AIMessage)
         messages = []
+        step = sum(isinstance(m, ToolMessage) for m in current_turn(state["messages"]))
         for call in last.tool_calls:
             name = call["name"]
             before_call.get()(name)
             emit = get_stream_writer()
             emit(("tool", name))
+            step += 1
+            root = request_id.get()
+            token = request_id.set(Operation(root, step)) if name in WRITES and isinstance(root, str) else None
+            recoverable = False
             try:
                 value = available[name].invoke(call["args"])
                 text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
                 status = "success"
             except Invalid as error:
-                text, status = str(error), "error"
+                text, status, recoverable = str(error), "error", True
+            except ValidationError:
+                text, status, recoverable = "工具参数格式错误，请核对必填项和类型。", "error", True
             except Exception:
                 text = {"list_people": "无法读取名单", "create_person": "未能创建"}.get(name, "工具调用失败，请核对输入和存储。")
                 status = "error"
-            result = ToolMessage(content=text, name=name, tool_call_id=call["id"], status=status)
+            finally:
+                if token is not None:
+                    request_id.reset(token)
+            result = ToolMessage(content=text, name=name, tool_call_id=call["id"], status=status,
+                                 artifact={"recoverable": True} if recoverable else None)
             messages.append(result)
             emit(("result", result))
         return {"messages": messages}
@@ -164,7 +239,7 @@ def build_agent(model):
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", tools_condition)
     graph.add_edge("tools", "model")
-    return graph.compile()
+    return graph.compile().with_config(recursion_limit=2 * MAX_TOOLS + 5)
 
 
 def main(model):

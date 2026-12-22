@@ -108,6 +108,8 @@ def test_create_and_list_after_restart(monkeypatch, tmp_path, capsys):
             else:
                 call = request_person(last.content)
             return AIMessage(content="", tool_calls=[call])
+        if last.name == "create_person":
+            return AIMessage(content="核对完毕")
         result = json.loads(last.content)
         assert last.name == "list_people"
         listings.append(result)
@@ -159,7 +161,8 @@ def test_repeated_tool_calls_create_only_one_person(monkeypatch, tmp_path, capsy
         if last.name == "list_people":
             assert [p["name"] for p in json.loads(last.content)] == ["张三"]
             return AIMessage(content="共 1 人")
-        pytest.fail("创建提交后无需再请求模型")
+        assert last.name == "create_person"
+        return AIMessage(content="核对完毕")
 
     run_cli(reply)
     assert "共 1 人" in capsys.readouterr().out
@@ -170,6 +173,8 @@ def test_multiple_creations_in_one_turn(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO("创建张三和李四\n"))
 
     def reply(messages):
+        if messages[-1].type == "tool":
+            return AIMessage(content="核对完毕")
         return AIMessage(content="", tool_calls=[
             request_person("张三", "first"), request_person("李四", "second")
         ])
@@ -192,6 +197,8 @@ def test_clarify_then_create_once(monkeypatch, tmp_path, capsys, args):
     def reply(messages):
         last = messages[-1]
         if last.type == "tool":
+            if last.name == "create_person":
+                return AIMessage(content="核对完毕")
             return report_single_person(last)
         if last.content == "帮我创建一个人":
             call = {"id": "missing", "name": "create_person", "args": args}
@@ -219,6 +226,8 @@ def test_read_and_write_failures_preserve_people(monkeypatch, tmp_path, capsys):
         if last.type == "tool":
             if last.status == "error":
                 return AIMessage(content="0 人")
+            if last.name == "create_person":
+                return AIMessage(content="核对完毕")
             return report_single_person(last)
         if last.text == "创建张三":
             call = request_person("张三")

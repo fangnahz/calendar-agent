@@ -111,7 +111,7 @@ function content(t) {
     t.answer.split('**').forEach((s,i)=>p.append(i%2?el('strong',s):s))
     article.append(p)
   }
-  if (t.charts && !t.running) for (const data of t.charts) article.append(chart(data,t.saved))
+  if (t.charts && !t.running) for (const data of t.charts) article.append(chart(data,data.action==='schedule'))
   if (t.phase==='done' && t.answer && !t.running && !t.lost && !t.warning) {
     const failed=['执行失败','模型未返回答复','未执行'].includes(t.status) || t.status?.includes('未收全')
     if (failed) article.append(el('small',t.status,'incomplete'))
