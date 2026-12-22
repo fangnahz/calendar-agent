@@ -64,7 +64,6 @@
       <button id="peopleTab" aria-pressed="false">人物</button>
     </div>
     <button id="refresh" title="刷新当前数据" aria-label="刷新">↻</button>
-    <button id="newItem" class="primary">＋ 新建日程</button>
     <button id="closeData" class="icon" title="收起日程面板" aria-label="收起日程面板"><svg><use href="#panel"/></svg></button>
   </header>
   <div id="pending" role="status"></div>
@@ -73,17 +72,17 @@
       <div class="row">
         <button id="monthTitle" aria-expanded="false"></button>
         <button id="today" class="outline">今天</button>
-        <button id="prevMonth" aria-label="上个月">‹</button>
-        <button id="nextMonth" aria-label="下个月">›</button>
-        <div class="switch push"><button id="weekView">周</button><button id="listView">列表</button></div>
+        <button id="prevMonth">上月</button>
+        <button id="nextMonth">下月</button>
+        <div class="switch push"><button id="weekView">周历</button><button id="listView" title="按日期列出本周日程，可搜索和多选">列表</button></div>
       </div>
       <div id="days" hidden></div>
     </section>
     <div id="week">
       <div class="row weekbar">
-        <b id="range"></b><small class="push" id="legend"><i class="stripe"></i> 重叠时段</small>
-        <button id="prevWeek" aria-label="上周">‹</button>
-        <button id="nextWeek" aria-label="下周">›</button>
+        <b id="range"></b>
+        <button class="push" id="prevWeek">上周</button>
+        <button id="nextWeek">下周</button>
       </div>
       <div id="calendarInfo" role="status"></div>
         <div id="notice" role="status" hidden></div>

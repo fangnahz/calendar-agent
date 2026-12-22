@@ -85,9 +85,8 @@ article > p { line-height:1.8; font-size:16px }
 #center.empty { grid-template-rows:auto minmax(0,1fr) auto minmax(0,1.22fr) }
 .empty main { align-content:end; padding-bottom:24px }
 #welcome h2 { text-align:center; font-size:clamp(23px,2vw,30px); font-weight:550 }
-#chat .primary,#newItem { background:var(--ink); color:var(--bg) }
-#chat .primary:hover,#newItem:hover { opacity:.85 }
-#newItem { border-radius:20px; font-weight:500; padding:7px 14px; font-size:13px }
+#chat .primary { background:var(--ink); color:var(--bg) }
+#chat .primary:hover { opacity:.85 }
 #closeData svg { transform:scaleX(-1) }
 @media(min-width:831px) {
   body:not(.dataClosed) #openData { display:none }
@@ -139,7 +138,7 @@ aside header { padding:0 18px }
 #schedule,#directory { display:flex; flex-direction:column; min-height:0; flex:1 }
 #month { padding:9px 20px 13px; border-bottom:1px solid var(--line) }
 #monthTitle { font-weight:600; font-size:16px; padding-left:0 }
-#month .row>button:not(#monthTitle,#today),.weekbar button { padding-inline:7px; font-size:22px; line-height:20px }
+#month .row>button:not(#monthTitle,#today),.weekbar button { padding-inline:6px; font-size:13px; line-height:20px }
 #today { font-size:12px }
 #days { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; align-items:center; margin-top:5px }
 #days>* { padding:0; line-height:clamp(20px,2.9vh,31px); position:relative; font-size:13px }
@@ -165,7 +164,6 @@ aside header { padding:0 18px }
 .event:hover,.event:focus-visible,.event.selected { background:color-mix(in srgb,var(--c) 30%,var(--side)); color:var(--c); box-shadow:inset 0 0 0 1px currentColor }
 .event small { font:10px var(--mono); display:block; color:inherit }
 .stripe,.bar i.stripe { pointer-events:none; background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--hot) 40%,transparent) 3px 5px); border-block:1px solid var(--hot) }
-i.stripe { width:17px; height:10px; display:inline-block; vertical-align:middle }
 .col .stripe { position:absolute; left:0; right:0; width:auto }
 .now { position:absolute; background:var(--a); height:1px; width:100%; pointer-events:none }
 .now::before { content:""; width:6px; height:6px; top:-3px; left:-3px; border-radius:50%; background:var(--a); position:absolute }
@@ -213,10 +211,9 @@ dialog::backdrop,#shade { background:#0007 }
 /* 周历与议程共享日期导航和浮动编辑器。 */
 #refresh { font-size:20px; padding:4px 7px }
 #month { padding:10px 16px }
-#month .row { gap:3px }
+#month .row { gap:3px; flex-wrap:wrap }
 #month .row .switch button { font-size:13px; padding:4px 11px }
 .switch { background:var(--bg); padding:3px; border:1px solid var(--line); border-radius:10px }
-.weekbar .push[hidden]+button { margin-left:auto }
 #schedule { position:relative; min-height:0 }
 #week { --hour:64px }
 .col { cursor:crosshair }

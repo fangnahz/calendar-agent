@@ -458,7 +458,7 @@ def test_manage_history(desktop):
 def test_schedule_create_conflict_and_bulk_undo(desktop):
     client, page, invoke = desktop
     page.goto(str(client.base_url))
-    page.locator("#newItem").click()
+    page.locator("#grid .col.selected").click()
     title = page.locator("#editor [name=title]")
     title.fill("午餐")
     today = str(date.today())
@@ -531,3 +531,17 @@ def test_chat_links_and_calendar_references(desktop):
     page.get_by_text("撤销删除").click()
     expect(page.locator(".event")).to_have_count(1)
     assert client.get("/items/1").json()["start"] == start
+
+
+def test_calendar_navigation(desktop):
+    client, page, _ = desktop
+    page.clock.set_fixed_time("2028-01-31T12:00:00")
+    page.goto(str(client.base_url))
+    page.locator("#monthTitle").click()
+    for button, expected in [
+        ("nextMonth", "2028-02-29"), ("prevWeek", "2028-02-22"),
+        ("nextWeek", "2028-02-29"), ("prevMonth", "2028-01-29"),
+        ("prevMonth", "2027-12-29"),
+    ]:
+        page.locator("#"+button).click()
+        expect(page.locator("#days .selected")).to_have_attribute("aria-label", expected)

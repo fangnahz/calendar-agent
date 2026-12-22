@@ -145,7 +145,6 @@ export function dataPanel() {
     $('#peopleTab').setAttribute('aria-pressed',person)
     $('#directory').hidden=!person
     $('#schedule').hidden=person
-    $('#newItem').hidden=person
     if (person) loadPeople()
     else loadCalendar(true)
   }

@@ -31,7 +31,7 @@ function createAt(d, minute, copy) {
 
 function agenda() {
   $('#agenda').hidden = !listing
-  $('#heads').hidden = $('#hours').hidden = $('#legend').hidden = listing
+  $('#heads').hidden = $('#hours').hidden = listing
   $('#weekView').setAttribute('aria-pressed',!listing)
   $('#listView').setAttribute('aria-pressed',listing)
   if (!listing) return
@@ -112,7 +112,7 @@ export async function restore(deletion) {
 function lock(value) {
   saving=value
   for (const input of editor.elements) input.disabled=value
-  for (const input of document.querySelectorAll('#batch button,#agenda input,#notice button,#multiple,#newItem')) input.disabled=value
+  for (const input of document.querySelectorAll('#batch button,#agenda input,#notice button,#multiple')) input.disabled=value
   count()
   if (!value && !editor.hidden) update()
 }
@@ -332,10 +332,6 @@ export function calendar(save) {
   $('#removeItems').onclick=()=>remove(visible.filter(i=>picked.has(i.id)))
   $('#deleteItem').onclick=()=>remove([baseline])
   $('#copyItem').onclick=()=>createAt(focus,0,baseline)
-  $('#newItem').onclick=()=>{
-    const now=new Date()
-    createAt(focus,date(focus)===date(now)?Math.min(23,now.getHours()+1)*60:540)
-  }
   $('#monthTitle').onclick = () => {
     $('#days').hidden = !$('#days').hidden
     $('#monthTitle').setAttribute('aria-expanded',!$('#days').hidden)
@@ -343,7 +339,11 @@ export function calendar(save) {
   }
   $('#today').onclick = () => choose(day(new Date(),0))
   for (const [key,delta] of [['prev',-1],['next',1]]) {
-    $('#'+key+'Month').onclick = () => choose(new Date(focus.getFullYear(),focus.getMonth()+delta,1))
+    $('#'+key+'Month').onclick = () => {
+      const target = new Date(focus.getFullYear(),focus.getMonth()+delta+1,0)
+      target.setDate(Math.min(focus.getDate(),target.getDate()))
+      choose(target)
+    }
     $('#'+key+'Week').onclick = () => choose(day(focus,delta*7))
   }
   $('#hideItem').onclick = () => protect(dirtyItem(),()=>edit(null))
