@@ -23,10 +23,8 @@
   <header><svg class="logo"><use href="#star"/></svg><strong>Calendar Agent</strong>
     <button id="fold" class="icon push" aria-label="收起侧边栏"><svg><use href="#panel"/></svg></button>
   </header>
-  <button id="new" disabled><svg><use href="#compose"/></svg>新聊天</button>
   <label class="find"><svg><use href="#search"/></svg><input type="search" id="query" aria-label="搜索聊天" placeholder="搜索聊天"></label>
-  <div class="row historyBar"><h2>聊天</h2><button class="push" id="manage">管理</button></div>
-  <div id="sessionBatch" class="row" hidden><button id="pickAll">全选</button><button class="danger push" id="removeSessions">删除</button></div>
+  <div class="row historyBar"><h2>聊天</h2><button class="icon push" id="new" title="新聊天" aria-label="新聊天" disabled><svg><use href="#compose"/></svg></button></div>
   <div id="sessions"></div>
   <footer><span class="avatar">我</span>个人工作空间<button class="icon push" id="settings" aria-label="显示设置">···</button></footer>
 </nav>

@@ -447,12 +447,15 @@ def test_manage_history(desktop):
     page.locator("#query").fill("周四")
     expect(page.locator(".sessionLink")).to_have_text("招聘")
     page.locator("#query").fill("")
-    page.locator("#manage").click()
-    page.locator("#pickAll").click()
-    page.locator("#removeSessions").click()
+    expect(page.locator("#sessions input")).to_have_count(0)
+    page.locator(".historyBar #new").click()
+    expect(page.locator("article")).to_have_count(0)
+    page.locator(".conversation").first.hover()
+    page.locator(".more").first.click()
+    page.locator("#options .danger").click()
     page.locator("#question [type=submit]").click()
-    expect(page.locator("#sessions")).to_contain_text("暂无聊天")
-    assert client.get("/sessions").json() == {}
+    expect(page.locator(".sessionLink")).to_have_text(["周三会议"])
+    assert len(client.get("/sessions").json()) == 1
 
 
 def test_schedule_create_conflict_and_bulk_undo(desktop):
