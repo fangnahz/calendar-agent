@@ -227,7 +227,7 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
             page.get_by_label("消息", exact=True).fill(message)
             page.get_by_label("消息", exact=True).press("Enter")
             if message == "创建小林":
-                visible = "已创建小林（ID 1）" if confirmed else "正在调用 create_person"
+                visible = "已创建小林（ID 1）" if confirmed else "正在添加人物…"
                 browser_api.expect(page.get_by_text(visible, exact=True).first).to_be_visible()
                 cut.set()
             browser_api.expect(page.get_by_role("button", name="发送")).to_be_enabled()
@@ -338,7 +338,7 @@ def test_workspace(server):
             page.locator("#peopleTab").click()
             page.get_by_role("button", name="老王").click()
             send("创建一个人")
-            api.expect(page.locator("main summary").filter(has_text="正在请求模型")).to_be_visible()
+            api.expect(page.locator("main summary").filter(has_text="正在思考")).to_be_visible()
             box.fill("甲草稿")
             page.get_by_role("button", name="新聊天").click()
             api.expect(box).to_have_value("")
@@ -400,7 +400,7 @@ def test_refresh_while_running(server):
         try:
             page.get_by_label("消息", exact=True).fill("创建小林")
             page.get_by_role("button", name="发送").click()
-            api.expect(page.locator("main summary")).to_contain_text("正在请求模型")
+            api.expect(page.locator("main summary")).to_contain_text("正在思考")
             page.reload()
             api.expect(page.locator(".user")).to_have_text("创建小林")
             api.expect(page.get_by_role("button", name="发送")).to_be_enabled()
@@ -439,7 +439,7 @@ def test_second_tab_can_supplement_running_attempt(server):
         try:
             first.get_by_label("消息", exact=True).fill("请稍等")
             first.get_by_role("button", name="发送").click()
-            api.expect(first.locator("main summary").last).to_contain_text("正在请求模型")
+            api.expect(first.locator("main summary").last).to_contain_text("正在思考")
             second.get_by_label("消息", exact=True).fill("补充内容")
             second.get_by_role("button", name="发送").click()
             api.expect(second.locator("article > p").last).to_have_text("收到")

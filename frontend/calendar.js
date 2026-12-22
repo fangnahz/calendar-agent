@@ -316,6 +316,7 @@ function edit(item) {
 }
 export function calendar(save) {
   submit = save
+  window.addEventListener('calendar-visible',()=>loadCalendar(!$('#hours').scrollTop))
   $('#weekView').onclick=()=>setView(false)
   $('#listView').onclick=()=>setView(true)
   $('#filter').oninput=()=>{ picked.clear(); agenda() }

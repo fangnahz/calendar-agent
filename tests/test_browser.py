@@ -94,7 +94,7 @@ def test_two_wangs_draft_and_background_update(desktop):
     expect(rows.last).to_contain_text("老王")
 
 
-def test_continuous_input_graph(desktop):
+def test_continuous_input_trace(desktop):
     client, page, invoke = desktop
     stop = Event()
     page.emulate_media(reduced_motion="reduce")
@@ -110,15 +110,17 @@ def test_continuous_input_graph(desktop):
     try:
         for i, text in enumerate(["创建一个人物", "叫张三", "不对，叫张小三"]):
             send(page, text)
-            expect(page.locator("main summary svg")).to_have_count(i+1)
+            expect(page.locator("main summary")).to_have_count(i+1)
+            expect(page.locator(".track ol").last).to_contain_text("调用大模型")
             if not i:
-                assert page.locator(".pulse").evaluate("el=>getComputedStyle(el).animationName") == "none"
+                assert page.locator(".working span").evaluate("el=>getComputedStyle(el).animationName") == "none"
         expect(page.locator("article > p")).to_have_text("已创建张小三（ID 1）")
         expect(page.locator(".user")).to_have_count(3)
         expect(page.locator("main summary").filter(has_text="已中断")).to_have_count(2)
-        expect(page.locator("main summary").last).to_contain_text("模型 1 / 工具 1")
+        page.locator("main summary").last.click()
+        expect(page.locator(".track ol").last).to_contain_text("添加人物 · create_person")
         expect(page.get_by_text("合并 3 条输入")).to_be_visible()
-        expect(page.locator(".pulse")).to_have_count(0)
+        expect(page.locator(".working")).to_have_count(0)
     finally:
         stop.set()
     page.reload()
@@ -176,8 +178,7 @@ def test_week_preview_focus_and_history(desktop):
     page.reload()
     expect(page.locator("body")).to_have_class("light collapsed")
     page.locator("#collapse").click()
-    page.locator("#settings").click()
-    page.locator("#reset").click()
+    expect(page.locator("#reset")).to_have_count(0)
     handle = page.locator("#rightSplit").bounding_box()
     page.mouse.move(handle["x"]+4, 40)
     page.mouse.down()
@@ -187,6 +188,10 @@ def test_week_preview_focus_and_history(desktop):
     page.reload()
     assert page.locator("aside").bounding_box()["width"] > 800
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#closeData").click()
+    expect(page.locator("aside")).to_be_hidden()
+    page.locator("#openData").click()
+    assert page.locator("aside").bounding_box()["width"] == 720
 
 
 def test_lost_form_response_and_reopen(desktop):
@@ -359,7 +364,8 @@ def test_queued_inputs_after_write_and_reload(desktop, monkeypatch):
     finally:
         release.set()
     expect(page.locator("article > p")).to_have_text(["已创建小林（ID 1）", "刚才创建的是小林，ID 1"])
-    expect(page.locator("main summary").last).to_contain_text("合并 2 条输入")
+    page.locator("main summary").last.click()
+    expect(page.locator(".track ol").last).to_contain_text("合并 2 条输入")
     assert invoke.call_count == 2
 
 
@@ -389,30 +395,34 @@ def test_reply_progress_and_completion(desktop):
     page.goto(str(client.base_url))
     send(page, "你好")
     try:
+        expect(page.locator(".track ol")).to_be_hidden()
+        expect(page.locator(".track summary")).to_contain_text("正在思考")
+        page.locator(".track summary").click()
         expect(page.locator(".track ol")).to_be_visible()
+        expect(page.locator(".track ol")).to_contain_text("调用大模型")
         expect(page.locator(".complete")).to_have_count(0)
         page.locator(".track summary").click()
         expect(page.locator(".track ol")).to_be_hidden()
     finally:
         release.set()
-    expect(page.locator(".complete")).to_have_text("✓ 回复完成")
+    expect(page.locator(".track summary")).to_have_text("查看执行过程")
     expect(page.locator(".track ol")).to_be_hidden()
     invoke.side_effect = None
     invoke.return_value = create("小李", "小王", "小林")
     send(page, "创建小李，小王，小林")
-    expect(page.locator(".complete")).to_have_count(2)
-    expect(page.locator(".track ol").last).to_be_visible()
+    expect(page.locator("article > p")).to_have_count(2)
+    expect(page.locator(".track ol").last).to_be_hidden()
     expect(page.locator("article .logo")).to_have_count(0)
     expect(page.locator("article > p").last).to_contain_text("小林（ID 3）")
     page.reload()
-    expect(page.locator(".track[open]")).to_have_count(2)
-    expect(page.locator(".complete")).to_have_count(2)
+    expect(page.locator(".track[open]")).to_have_count(0)
+    expect(page.locator("article > p")).to_have_count(2)
     page.set_viewport_size({"width": 375, "height": 730})
     assert page.locator("main").evaluate("el=>el.scrollWidth <= el.clientWidth")
     invoke.side_effect = RuntimeError()
     send(page, "你好")
     expect(page.locator(".incomplete")).to_have_text("执行失败")
-    expect(page.locator(".complete")).to_have_count(2)
+    expect(page.locator(".complete")).to_have_count(0)
 
 
 def test_manage_history(desktop):
@@ -422,7 +432,7 @@ def test_manage_history(desktop):
     for msg in ["周三会议", "周四面试"]:
         page.locator("#new").click()
         send(page, msg)
-        expect(page.locator(".complete")).to_have_count(1)
+        expect(page.locator("article > p")).to_have_text("已查看")
     page.locator(".more").first.click()
     page.get_by_text("重命名", exact=True).click()
     page.locator("#question input").fill("招聘")
@@ -474,3 +484,26 @@ def test_schedule_create_conflict_and_bulk_undo(desktop):
     page.locator("#question [type=submit]").click()
     expect(page.locator("#entries button")).to_have_count(1)
     assert not invoke.called
+
+
+def test_panels_reopen_at_default_width(desktop):
+    client, page, _ = desktop
+    page.goto(str(client.base_url))
+    expect(page.locator("#new")).to_be_enabled()
+
+    def widths():
+        return tuple(page.locator(selector).bounding_box()["width"] for selector in ("nav", "aside"))
+
+    left, right = widths()
+    page.locator("#leftSplit").press("ArrowRight")
+    page.locator("#rightSplit").press("ArrowLeft")
+    assert widths() == (left+20, right+20)
+    page.locator("#fold").click()
+    page.locator("#collapse").click()
+    assert widths() == (left, right+20)
+    page.locator("#closeData").click()
+    page.locator("#fold").click()
+    expect(page.locator("aside")).to_be_hidden()
+    page.locator("#openData").click()
+    page.locator("#collapse").click()
+    assert widths() == (left, right)

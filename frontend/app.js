@@ -1,5 +1,5 @@
 import {sidebar, titleOf} from './history.js'
-import {$, el, button, icon, layout, check, read, post, remember, recall, pendingKeys} from './ui.js'
+import {$, el, button, layout, check, read, post, remember, recall, pendingKeys} from './ui.js'
 import {dataPanel, refresh} from './data.js'
 
 const sessions = new Map()
@@ -25,49 +25,38 @@ function select(s) {
   }
 }
 
-function plot(trace,active) {
-  const nodes = trace.filter(([k])=>['model','tool','program'].includes(k))
-  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
-  svg.setAttribute('aria-hidden','true')
-  const positions = nodes.map(([k],i)=>[5+i*18,k==='tool'?5:k==='program'?11:15])
-  svg.setAttribute('viewBox','0 0 '+(positions.length*18-8)+' 22')
-  function draw(tag,attrs) {
-    const node = document.createElementNS(svg.namespaceURI,tag)
-    for (const [k,v] of Object.entries(attrs)) node.setAttribute(k,v)
-    svg.append(node)
-  }
-  draw('polyline',{points:positions.map(p=>p.join(',')).join(' ')})
-  positions.forEach(([cx,cy],i)=>{
-    const last = i===positions.length-1
-    draw('circle',{cx,cy,r:last?3.5:2.4,fill:'currentColor'})
-    if (active && last) draw('circle',{cx,cy,r:3,class:'pulse'})
-  })
-  return svg
+const tools = {
+  search_schedule:'查询日程', preview_schedule:'检查时间冲突', compare_schedule:'比较日程',
+  save_schedule:'保存日程', delete_schedule:'删除日程', history:'查询变更记录',
+  list_people:'查询人物', create_person:'添加人物', create_people:'批量添加人物', merge_people:'合并人物'
 }
 function execution(t) {
-  const trace=t.trace||[]
-  const n = kind=>trace.filter(([k])=>k===kind).length
+  const trace=t.trace || []
   const d=el('details',null,'track')
-  d.open=t.open ?? true
-  d.ontoggle=()=>{if (d.isConnected) t.open=d.open}
+  d.open=!!t.open
+  d.ontoggle=()=>{ if (d.isConnected) t.open=d.open }
   const summary=el('summary')
-  let label = t.status || (t.answer?'已答复':'正在处理')
+  let label='查看执行过程'
+  if (t.running) {
+    const [kind,name]=trace.at(-1) || []
+    label=kind==='tool'?'正在'+(tools[name] || '调用工具')+'…':
+      kind==='result'?'正在整理结果…':'正在思考…'
+    summary.className='working'
+  }
   if (t.phase==='stopped') label='执行未完成'
   if (t.phase==='interrupted') label='已中断'
-  if (t.running) label=t.steps?.at(-1) || '正在处理'
   if (t.lost) label=t.checkState==='running'?'执行中 · 连接已断开':'状态待核对'
-  summary.append(el('b','SSE'))
-  if (trace.length) summary.append(plot(trace,t.running && !t.lost && trace.at(-1)[0]!=='result'))
   summary.append(el('span',label))
-  const counts = (t.lost || t.disconnected?'已记录 · ':'')+'模型 '+n('model')+' / 工具 '+n('tool')
-  if (trace.length) summary.append(el('small',counts))
   const list=el('ol')
-  const titles={model:'模型',program:'程序答复',tool:'开始工具',error:'失败',result:'工具结果',note:'说明'}
-  for (const [kind,text] of trace) list.append(el('li',titles[kind]+' · '+text))
+  const titles={program:'程序答复',error:'执行失败',result:'工具结果',note:'说明'}
+  for (const [kind,text] of trace) {
+    const desc=kind==='model'?'调用大模型':kind==='tool'?(tools[text]||'调用工具')+' · '+text:
+      (titles[kind]||kind)+' · '+text
+    list.append(el('li',desc))
+  }
   if (!trace.length) for (const step of t.steps || []) list.append(el('li',step))
-  d.append(summary)
-  if (t.merged>1) summary.append(el('small','合并 '+t.merged+' 条输入'))
-  d.append(list)
+  if (t.merged>1) list.prepend(el('li','合并 '+t.merged+' 条输入'))
+  d.append(summary,list)
   return d
 }
 
@@ -124,7 +113,7 @@ function content(t) {
   if (t.charts && !t.running) for (const data of t.charts) article.append(chart(data,t.saved))
   if (t.phase==='done' && t.answer && !t.running && !t.lost && !t.warning) {
     const failed=['执行失败','模型未返回答复','未执行'].includes(t.status) || t.status?.includes('未收全')
-    article.append(el('small',failed ? t.status : '✓ 回复完成',failed ? 'incomplete' : 'complete'))
+    if (failed) article.append(el('small',t.status,'incomplete'))
   }
   if (t.disconnected && !t.lost && !t.warning) article.append(el('small','连接曾中断 · '+(t.answer?'已取得答复':'未收到答复')))
   if (t.warning) article.append(el('div',t.warning,'warn'))
@@ -140,13 +129,14 @@ function content(t) {
 function show() {
   if (!current) return
   const turns=current.turns
+  $('#center').classList.toggle('empty',!turns.length)
   history(current)
   $('#title').textContent=titleOf(current)
   log.replaceChildren()
   if (!turns.length) {
     const welcome=el('div')
     welcome.id='welcome'
-    welcome.append(icon('star','logo'),el('h2','今天，想怎么安排？'),el('p','告诉我时间和要做的事，也可以先比较几种安排，再决定是否改期。'))
+    welcome.append(el('h2','今天，想怎么安排？'))
     log.append(welcome)
   }
   for (const t of turns) log.append(el('p',t.message,'user'),content(t))
@@ -158,9 +148,10 @@ function show() {
   }
   send.disabled=paused || turns.some(t=>t.lost || t.sending)
   input.placeholder=turns.some(t=>t.running)?'可以继续补充或更正…':'询问日程，或告诉我想做什么…'
-  $('#chips').replaceChildren(...(turns.length ? ['明天有什么安排？','查看人物名单'] :
-    ['今天的安排','本周哪天最忙？','创建一个人']).map(text=>button(text,()=>{
-      input.value=text
+  $('#chips').replaceChildren(...(turns.length ? [] :
+    ['今天的安排','本周哪天最忙？','找个空闲时间']).map(text=>button(text,()=>{
+      input.setRangeText(text,input.selectionStart,input.selectionEnd,'end')
+      input.oninput()
       input.focus()
     },'chip')))
   log.scrollTop=log.scrollHeight

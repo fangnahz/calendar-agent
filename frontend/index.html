@@ -14,7 +14,7 @@
   </symbol>
   <symbol id="compose" viewBox="0 0 24 24"><path d="M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7M10 11l9-9 3 3-9 9-4 1Z"/></symbol>
   <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5"/></symbol>
-  <symbol id="bubble" viewBox="0 0 20 20"><path d="M3 16.8V5q0-2 2-2h10q2 0 2 2v8q0 2-2 2H7Z"/></symbol>
+  <symbol id="calIcon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
   <symbol id="panel" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14"/></symbol>
   <symbol id="arrow" viewBox="0 0 20 20"><path d="M10 17V3m-6 6 6-6 6 6"/></symbol>
 </svg>
@@ -31,7 +31,7 @@
   <footer><span class="avatar">我</span>个人工作空间<button class="icon push" id="settings" aria-label="显示设置">···</button></footer>
 </nav>
 <div id="options" popover></div>
-<div id="preferences" popover><button id="theme"></button><button id="reset">恢复默认栏宽</button></div>
+<div id="preferences" popover><button id="theme"></button></div>
 <dialog id="question"><form><h2></h2><p></p><input aria-label="会话标题" maxlength="100">
   <div class="row"><button class="push" type="button">取消</button><button type="submit"></button></div>
 </form></dialog>
@@ -39,20 +39,21 @@
 <section id="center">
   <header>
     <button id="collapse" class="icon" aria-label="切换历史会话栏" title="切换历史会话栏"><svg><use href="#panel"/></svg></button>
-    <h1 id="title">新会话</h1>
+    <h1 id="title">新聊天</h1>
 
-    <button class="mobile" id="openData">日程</button>
+    <button id="openData" class="outline" aria-label="打开日程面板"><svg><use href="#calIcon"/></svg> 日程</button>
   </header>
   <main role="log" aria-label="对话" aria-live="polite"></main>
   <div id="composer">
     <div id="chatInfo" role="status"></div>
-    <div id="chips"></div>
+
     <form id="chat">
       <textarea aria-label="消息" placeholder="询问日程，或告诉我想做什么…" rows="1" maxlength="8000" disabled required></textarea>
-      <div class="row"><small>Enter 发送 · Shift + Enter 换行</small>
+      <div class="row"><small>Shift + Enter 换行</small>
         <button class="primary icon" type="submit" aria-label="发送" disabled><svg><use href="#arrow"/></svg></button>
       </div>
     </form>
+    <div id="chips"></div>
   </div>
 </section>
 <div class="split" id="rightSplit" role="separator" aria-orientation="vertical" aria-label="调整数据栏宽度" tabindex="0"></div>
@@ -64,7 +65,7 @@
     </div>
     <button id="refresh" title="刷新当前数据" aria-label="刷新">↻</button>
     <button id="newItem" class="primary">＋ 新建日程</button>
-    <button class="mobile" id="closeData">关闭</button>
+    <button id="closeData" class="icon" title="收起日程面板" aria-label="收起日程面板"><svg><use href="#panel"/></svg></button>
   </header>
   <div id="pending" role="status"></div>
   <div id="schedule">

@@ -67,11 +67,13 @@ export function sidebar(sessions, select, create) {
     visible=[...sessions.values()].filter(s=>s.turns.length && (!filter ||
       titleOf(s).toLowerCase().includes(filter) || s.turns.some(t=>(t.message+' '+(t.answer||'')).toLowerCase().includes(filter))))
       .sort((a,b)=>latest(b)-latest(a))
+    const hasPins=visible.some(s=>s.pinned)
+    $('.historyBar h2').textContent=filter?'搜索结果':hasPins?'聊天':'最近聊天'
     list.replaceChildren()
     for (const pinned of [true,false]) {
       const group=visible.filter(s=>!!s.pinned===pinned)
       if (!group.length) continue
-      list.append(el('h3',pinned?'置顶':'最近聊天'))
+      if (hasPins) list.append(el('h3',pinned?'置顶':'最近聊天'))
       for (const s of group) {
         const row=el('div',null,'conversation')
         row.classList.toggle('active',current===s)

@@ -11,15 +11,6 @@ export function button(text, fn, cls) {
   node.onclick = fn
   return node
 }
-export function icon(id, cls = '') {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('aria-hidden', 'true')
-  const use = document.createElementNS(svg.namespaceURI, 'use')
-  use.setAttribute('href', '#' + id)
-  svg.append(use)
-  if (cls) svg.classList.add(cls)
-  return svg
-}
 export function post(body, method = 'POST') {
   return {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}
 }
@@ -69,6 +60,7 @@ export function layout() {
     const l = layout.collapsed ? 0 : clamp(layout.left*w, 192, Math.min(w*.3, w-820))
     const r = clamp(layout.right*w, 470, Math.min(w*.6, w-l-350))
     body.classList.toggle('collapsed', layout.collapsed)
+    body.classList.toggle('dataClosed', !!layout.dataClosed)
     body.style.setProperty('--left', l+'px')
     body.style.setProperty('--right', r+'px')
     for (const [target,value] of [['leftSplit',l],['rightSplit',r]]) {
@@ -81,7 +73,7 @@ export function layout() {
     const handle = $('#'+side+'Split')
     function move(x) {
       const w = innerWidth
-      if (side === 'left') layout.left = clamp(x,192,Math.min(w*.3,w-350-$('aside').offsetWidth))/w
+      if (side === 'left') layout.left = clamp(x,192,Math.min(w*.3,w-820,w-350-$('aside').offsetWidth))/w
       else layout.right = clamp(w-x,470,Math.min(w*.6,w-350-$('nav').offsetWidth))/w
       apply()
     }
@@ -98,7 +90,6 @@ export function layout() {
       persist()
     }
   }
-  $('#reset').onclick = () => { layout = {...defaults}; apply(); persist() }
   function theme(light) {
     body.classList.toggle('light', light)
     $('#theme').textContent = light ? '切换到深色模式' : '切换到浅色模式'
@@ -116,11 +107,23 @@ export function layout() {
   $('#collapse').onclick = () => {
     if (innerWidth <= 1080) return drawer('nav')
     layout.collapsed = !layout.collapsed
+    if (!layout.collapsed) layout.left=defaults.left
     apply()
     persist()
   }
-  $('#openData').onclick = () => drawer('aside')
-  $('#closeData').onclick = $('#shade').onclick = () => drawer()
+  function data(open) {
+    if (innerWidth<=830) drawer(open?'aside':null)
+    else {
+      layout.dataClosed=!open
+      if (open) layout.right=defaults.right
+      apply()
+      persist()
+    }
+    if (open) window.dispatchEvent(new Event('calendar-visible'))
+  }
+  $('#openData').onclick = () => data(true)
+  $('#closeData').onclick = () => data(false)
+  $('#shade').onclick = () => drawer()
   $('#fold').onclick = () => innerWidth<=1080 ? drawer() : $('#collapse').click()
   $('#settings').onclick = e => popup($('#preferences'),e.currentTarget)
   $('#preferences').onclick = () => $('#preferences').hidePopover()
