@@ -218,6 +218,11 @@ def write(request, action, **args):
             result = {"person": save_person(db, **args)}
             if previous:
                 result["previous_person"] = previous
+        elif action == "people":
+            names = args["names"]
+            if not names:
+                raise Invalid("请提供人物姓名")
+            result = {"people": [save_person(db, name) for name in names]}
         elif action == "merge":
             result = {"person": merge_people(db, **args), "sources": list(args.values())}
         else:

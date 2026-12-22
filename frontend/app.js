@@ -218,6 +218,9 @@ async function verify(t,stop=false) {
       const r=outcome.result
       const target=r.person || r.item || r.before
       const text=r.action==='delete'?'已删除':r.action==='merge'?'已合并':r.before?'已修改':'已创建'
+      if (!t.answer && r.people) {
+        t.answer='已创建 '+r.people.length+' 位人物\n'+r.people.map(p=>p.name+'（ID '+p.id+'）').join('\n')
+      }
       if (!t.answer) t.answer=text+(target.name||target.title)+'（ID '+target.id+'）'
       if (!t.received) t.warning=text+' · 答复未收全，已核实原结果。'
     } else if (!t.answer && outcome.state==='absent') {

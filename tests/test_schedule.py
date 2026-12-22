@@ -59,3 +59,15 @@ def test_reject_bad_range_and_rollback():
     with pytest.raises(store.Invalid):
         save_schedule.invoke(dict(title="测试", start="2026-12-20T13:00", end="2026-12-20T12:00"))
     assert search_schedule.invoke({}) == []
+
+
+def test_batch_people_rollback_and_replay():
+    with pytest.raises(store.Invalid):
+        store.write("batch", "people", names=["甲", " "])
+    with store.database() as db:
+        assert not store.has_table(db, "person") or not store.people(db)
+        assert store.receipt(db, "batch") is None
+    saved = store.write("batch", "people", names=["甲", "乙"])
+    assert store.write("batch", "people", names=["甲", "乙"]) == saved
+    with store.database() as db:
+        assert store.people(db) == saved["people"] == [{"id": 1, "name": "甲"}, {"id": 2, "name": "乙"}]

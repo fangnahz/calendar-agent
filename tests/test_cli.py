@@ -165,7 +165,7 @@ def test_repeated_tool_calls_create_only_one_person(monkeypatch, tmp_path, capsy
     assert "共 1 人" in capsys.readouterr().out
 
 
-def test_conflicting_creations_do_not_pick_a_name(monkeypatch, tmp_path, capsys):
+def test_multiple_creations_in_one_turn(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "stdin", io.StringIO("创建张三和李四\n"))
 
@@ -175,8 +175,8 @@ def test_conflicting_creations_do_not_pick_a_name(monkeypatch, tmp_path, capsys)
         ])
 
     run_cli(reply)
-    assert "每次只创建一位" in capsys.readouterr().out
-    assert not (tmp_path / "data/calendar.sqlite3").exists()
+    answer = capsys.readouterr().out
+    assert "张三（ID 1）" in answer and "李四（ID 2）" in answer
 
 
 def report_single_person(result):

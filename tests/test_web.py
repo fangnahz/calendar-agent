@@ -171,12 +171,12 @@ def test_clarify_and_create_once(server, tmp_path):
     assert events(client, "名单", other)[-1] == {"answer": "小林"}
 
 
-def test_conflicting_names_and_write_failure(server, tmp_path):
+def test_invalid_batch_and_write_failure(server, tmp_path):
     client, invoke = server
-    invoke.side_effect = [create("甲", "乙"), create("小林")]
+    invoke.side_effect = [create("甲", "  "), create("小林")]
     assert events(client, "创建甲和乙") == [
         {"step": "正在请求模型"},
-        {"answer": "请每次只创建一位人物。"},
+        {"answer": "请问要创建的人物姓名是什么？"},
     ]
     assert not (tmp_path / "data/calendar.sqlite3").exists()
     (tmp_path / "data/calendar.sqlite3").mkdir()
@@ -463,3 +463,22 @@ def test_creation_confirmation_survives_history_write_failure(server, tmp_path):
     assert result[-1]["answer"] == "已创建小林（ID 1）"
     assert "历史保存失败" in result[-1]["warning"]
     assert client.get("/people").json() == [{"id": 1, "name": "小林"}]
+
+
+@pytest.mark.parametrize("parallel", [True, False])
+def test_create_people_in_one_request(server, parallel):
+    client, invoke = server
+    names = "奥巴马，拜登，特朗普，普京，泽连斯基".split("，")
+    invoke.return_value = create(*names, names[0]) if parallel else AIMessage(content="", tool_calls=[
+        {"name": "create_people", "args": {"names": names}, "id": "batch"}
+    ])
+    body = {"session": str(uuid4()), "request": str(uuid4()), "message": "创建" + "，".join(names)}
+    response = client.post("/chat", json=body)
+    response.raise_for_status()
+    answer = json.loads(response.text.splitlines()[-2].removeprefix("data: "))["answer"]
+    expected = [{"id": i, "name": n} for i, n in enumerate(names, 1)]
+    for person in expected:
+        assert f"{person['name']}（ID {person['id']}）" in answer
+    client.post("/chat", json=body).raise_for_status()
+    assert client.get("/people").json() == expected
+    assert invoke.call_count == 1

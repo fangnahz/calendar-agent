@@ -18,8 +18,14 @@ def list_people() -> str:
 
 @tool
 def create_person(name: str) -> dict:
-    """明确要求创建人物时使用，允许同名。"""
+    """仅新建一位人物，允许同名。多人请用 create_people。"""
     return store.write(request_id.get(), "person", name=name)["person"]
+
+
+@tool
+def create_people(names: list[str]) -> dict:
+    """一次创建多位人物。按用户列出的顺序传入完整姓名数组，每人一个元素。"""
+    return store.write(request_id.get(), "people", names=names)
 
 
 @tool
@@ -91,6 +97,11 @@ def history(item_id: int | None = None) -> list:
 
 
 def confirmation(result):
+    if "people" in result:
+        people = result["people"]
+        return f"已创建 {len(people)} 位人物\n" + "\n".join(
+            f"{p['name']}（ID {p['id']}）" for p in people
+        )
     if "person" in result:
         p = result["person"]
         verb = "已合并，保留" if result["action"] == "merge" else "已创建"
