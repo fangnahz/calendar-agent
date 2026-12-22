@@ -249,3 +249,8 @@ dialog::backdrop,#shade { background:#0007 }
   #editor .fields { grid-template-columns:1fr }
   #editor { padding:12px }
 }
+.references { display:flex; flex-wrap:wrap; gap:7px }
+.references button,article>.chip { width:fit-content; max-width:100%; color:var(--ink); white-space:normal; overflow-wrap:anywhere }
+.references svg { width:15px; height:15px; margin-right:6px; vertical-align:-3px }
+#batch { flex-wrap:wrap; gap:3px; font-size:13px }
+#batch button { padding-inline:7px }

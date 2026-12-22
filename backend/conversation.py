@@ -222,7 +222,15 @@ class Conversations:
                             meta["trace"].append(["error", value.text])
                             continue
                         payload = json.loads(value.text)
+                        if tool == "search_schedule":
+                            meta["references"] = [{"id": i["id"], "title": i["title"]} for i in payload[:5]]
                         if tool in WRITES:
+                            meta.pop("references", None)
+                            if tool == "save_schedule":
+                                item = payload["item"]
+                                meta["references"] = [{"id": item["id"], "title": item["title"]}]
+                            elif tool == "delete_schedule":
+                                meta["deleted"] = True
                             meta["saved"] = True
                             result = {"person": payload, "action": "person"} if tool == "create_person" else payload
                             meta["trace"].append(["result", confirmation(result)])

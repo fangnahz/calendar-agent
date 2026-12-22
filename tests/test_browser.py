@@ -507,3 +507,24 @@ def test_panels_reopen_at_default_width(desktop):
     page.locator("#openData").click()
     page.locator("#collapse").click()
     assert widths() == (left, right)
+
+
+def test_chat_links_and_calendar_references(desktop):
+    client, page, invoke = desktop
+    start = str(date.today()+timedelta(days=42))+"T14:30"
+    save_schedule.invoke(dict(title="异地评审", start=start))
+    invoke.side_effect = [call("search_schedule", item_id=1), AIMessage(content="六周后进行评审。"),
+                          call("search_schedule", item_id=1), call("delete_schedule", item_id=1)]
+    page.goto(str(client.base_url))
+    page.locator("#closeData").click()
+    send(page, "评审在哪天？")
+    page.locator(".references button").click()
+    expect(page.locator(".event.selected")).to_contain_text("异地评审")
+    page.locator("#chat textarea").fill("有哪些冲突？")
+    page.locator("#quoteItem").click()
+    expect(page.locator("#chat textarea")).to_have_value("「异地评审」（日程 ID 1） 有哪些冲突？")
+    send(page, "删除日程 ID 1")
+    expect(page.locator(".event")).to_have_count(0)
+    page.get_by_text("撤销删除").click()
+    expect(page.locator(".event")).to_have_count(1)
+    assert client.get("/items/1").json()["start"] == start

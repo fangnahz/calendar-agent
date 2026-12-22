@@ -75,7 +75,7 @@ function count() {
   $('#batch').hidden=!multiple
   $('#quantity').textContent='已选 '+picked.size+' 项'
   $('#selectAll').textContent=picked.size && picked.size===visible.length?'取消全选':'全选'
-  $('#removeItems').disabled=!picked.size || saving
+  $('#quoteItems').disabled=$('#removeItems').disabled=!picked.size || saving
 }
 function setView(list, select=false) {
   if (saving) return
@@ -293,6 +293,7 @@ export function dirtyItem() { return Object.keys(changes()).length>0 }
 function update() {
   const {start,end,title}=editor.elements
   const invalid=!start.value || !end.value || start.value>=end.value
+  $('#quoteItem').disabled = saving || dirtyItem()
   $('#saveItem').disabled = saving || !dirtyItem() || !title.value.trim() || invalid
   const overlap=items.filter(i=>i.id!==selected && i.start<end.value && i.end>start.value)
   $('#overlap').textContent=invalid?'结束时间须晚于开始时间':overlap.length ?
@@ -309,7 +310,7 @@ function edit(item) {
   for (const name of fields) editor.elements.namedItem(name).value = item[name]
   $('#editorTitle').textContent=selected?'日程详情':'新建日程'
   $('#saveItem').textContent=selected?'保存修改':'创建日程'
-  $('#deleteItem').hidden=$('#copyItem').hidden=$('#undo').hidden=!selected
+  $('#quoteItem').hidden=$('#deleteItem').hidden=$('#copyItem').hidden=$('#undo').hidden=!selected
   participants(baseline.person_ids)
   $('#participants').open = false
   update()
@@ -326,6 +327,8 @@ export function calendar(save) {
     else visible.forEach(i=>picked.add(i.id))
     agenda()
   }
+  $('#quoteItems').onclick=()=>quote(visible.filter(i=>picked.has(i.id)))
+  $('#quoteItem').onclick=()=>quote([baseline])
   $('#removeItems').onclick=()=>remove(visible.filter(i=>picked.has(i.id)))
   $('#deleteItem').onclick=()=>remove([baseline])
   $('#copyItem').onclick=()=>createAt(focus,0,baseline)
@@ -373,4 +376,42 @@ export function calendar(save) {
       $('#itemInfo').textContent = outcome.reason || '结果未确认，请先核对。'
     }
   }
+}
+
+
+function quote(rows) {
+  const input=$('#chat textarea')
+  const refs=rows.map(i=>'「'+i.title+'」（日程 ID '+i.id+'）').join('、')
+  if (input.value.length+refs.length+1>input.maxLength) return notice('引用过长，请减少选中的日程。')
+  input.value=refs+' '+input.value
+  if (innerWidth<=830) $('#closeData').click()
+  input.dispatchEvent(new Event('input'))
+  input.focus()
+  input.setSelectionRange(input.value.length,input.value.length)
+}
+
+export function showSchedule() {
+  if (!$('aside').offsetWidth) $('#openData').click()
+  if ($('#schedule').hidden) $('#scheduleTab').click()
+}
+export function locate(id) {
+  showSchedule()
+  if (saving) return notice('请等待保存完成后再定位。')
+  protect(dirtyItem(),async ()=>{
+    const seq=++revision
+    try {
+      const item=await read('/items/'+id)
+      if (seq!==revision || saving || dirtyItem()) return
+      if (!item) return notice('这项日程已删除，聊天中保留的是当时的记录。')
+      listing=multiple=false
+      picked.clear()
+      focus=new Date(item.start)
+      edit(item)
+      await loadCalendar()
+      const slot=document.querySelector('.event[data-id="'+id+'"]')
+      if (selected===id && slot) $('#hours').scrollTop=Math.max(0,slot.offsetTop-45)
+    } catch {
+      notice('暂时无法定位，请稍后重试。')
+    }
+  })
 }

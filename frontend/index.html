@@ -89,7 +89,7 @@
         <div id="notice" role="status" hidden></div>
         <div id="agenda" hidden>
           <div class="row"><input type="search" id="filter" aria-label="搜索本周日程" placeholder="搜索本周日程、地点或参与人"><button id="multiple">多选</button></div>
-          <div id="batch" class="row" hidden><button id="selectAll">全选</button><span id="quantity"></span><button class="push danger" id="removeItems">删除</button></div>
+          <div id="batch" class="row" hidden><button id="selectAll">全选</button><span id="quantity"></span><button class="push" id="quoteItems">引用到聊天</button><button class="danger" id="removeItems">删除</button></div>
           <div id="entries"></div>
         </div>
       <div id="heads" class="cols"></div>
@@ -115,6 +115,7 @@
       <div class="row actions">
         <button type="button" class="danger" id="deleteItem">删除</button>
         <button type="button" id="copyItem">复制</button>
+        <button type="button" id="quoteItem">引用到聊天</button>
         <div id="itemInfo" role="status"></div>
         <button class="primary push" id="saveItem">保存修改</button>
       </div>

@@ -11,6 +11,15 @@ export function button(text, fn, cls) {
   node.onclick = fn
   return node
 }
+export function icon(id) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('aria-hidden','true')
+  const use = document.createElementNS(svg.namespaceURI,'use')
+  use.setAttribute('href','#'+id)
+  svg.append(use)
+  return svg
+}
+
 export function post(body, method = 'POST') {
   return {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}
 }

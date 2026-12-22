@@ -1,5 +1,6 @@
+import {locate, restore, showSchedule} from './calendar.js'
 import {sidebar, titleOf} from './history.js'
-import {$, el, button, layout, check, read, post, remember, recall, pendingKeys} from './ui.js'
+import {$, el, button, icon, layout, check, read, post, remember, recall, pendingKeys} from './ui.js'
 import {dataPanel, refresh} from './data.js'
 
 const sessions = new Map()
@@ -114,6 +115,21 @@ function content(t) {
   if (t.phase==='done' && t.answer && !t.running && !t.lost && !t.warning) {
     const failed=['执行失败','模型未返回答复','未执行'].includes(t.status) || t.status?.includes('未收全')
     if (failed) article.append(el('small',t.status,'incomplete'))
+    else if (t.deleted && t.request) {
+      article.append(button('撤销删除',()=>{ showSchedule(); restore(t.request) },'chip'))
+    } else {
+      const refs=t.charts?.length ? t.charts.flatMap(c=>c.comparison || [c.before || c.item]).filter(i=>i?.id) : t.references
+      if (refs?.length) {
+        const links=el('div',null,'references')
+        const unique=new Map(refs.map(i=>[i.id,i]))
+        for (const item of unique.values()) {
+          const link=button('查看日程 · '+item.title,()=>locate(item.id),'chip')
+          link.prepend(icon('calIcon'))
+          links.append(link)
+        }
+        article.append(links)
+      }
+    }
   }
   if (t.disconnected && !t.lost && !t.warning) article.append(el('small','连接曾中断 · '+(t.answer?'已取得答复':'未收到答复')))
   if (t.warning) article.append(el('div',t.warning,'warn'))

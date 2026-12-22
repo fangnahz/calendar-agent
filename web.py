@@ -134,6 +134,11 @@ def create_app(model=None):
     def save_person(person: Person):
         return submit(str(person.request), "person", person_id=person.id, name=person.name, aliases=person.aliases)
 
+    @app.get("/items/{item_id}")
+    def get_item(item_id: int):
+        with store.database() as db:
+            return next(iter(store.schedule(db, item_id=item_id)), None)
+
     @app.post("/items")
     def create_item(item: Item):
         fields = item.model_dump(exclude={"request"}, exclude_none=True)
