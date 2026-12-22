@@ -61,6 +61,7 @@ nav{flex-wrap:wrap;font-size:.87em}
 dialog{background:#f8f9f6;color:var(--ink);width:min(90vw,40em);border:0;border-radius:.6em;padding:1em;max-height:82vh}
 dialog::backdrop{background:#12254499}
 dialog button{display:block;width:100%;text-align:left;border:none;font-size:.85em}
+dialog h3{font-size:.85em;color:var(--blue);margin:.8em 0 .2em;padding-left:.86em}
 dialog button:first-child{width:auto;margin-left:auto}
 @media(max-width:800px) and (orientation:portrait){
 main{width:90%}.split,.rows>div{grid-template-columns:1fr;gap:.5em}h1,h2{font-size:1.65em}header,footer{gap:.4em}footer{position:sticky;bottom:0;background:#f8f9f6}small{font-size:.74em}
@@ -130,7 +131,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 </div>
 <div class="note">要答好这些问题，助理需要记住哪些信息？这些信息之间又有什么联系？</div>
 </section>
-<section data-c="知识图谱">
+<section data-c="日程领域模型">
 <small>02　/　日程领域本体</small>
 <h2>CalendarItem 记录事实，Action 串起历史</h2>
 <div class="diagram" id="ontology">
@@ -148,7 +149,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 </svg></div>
 <div class="note">一次 Action 可以包含多次工具调用，例如先查日程，再查人物。手动改期无需模型调用工具，也会留下回执。</div>
 </section>
-<section data-c="知识图谱">
+<section data-c="日程领域模型">
 <small>02　/　CalendarItem</small>
 <h2>安排可以反复调整，日程始终是同一条</h2>
 <div class="split">
@@ -158,7 +159,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="note">用稳定 ID 标识事项。时间、地点、参与人都可以单独调整，改期后仍能沿同一 ID 追溯历史。</div>
 <p class="aside">领域设计允许逐步补充属性。当前版本创建日程需要开始时间，尚未支持无时间待办、周期规则和定时提醒。</p>
 </section>
-<section data-c="知识图谱">
+<section data-c="日程领域模型">
 <small>02　/　Person 与参与关系</small>
 <h2>上周谁和我一起开会的次数最多？</h2>
 <div class="split">
@@ -176,7 +177,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 </div>
 <div class="note">合并人物后，旧 ID 仍指向保留的人物。合并回执记录两个来源 ID 和合并结果，原有回执保持不变。</div>
 </section>
-<section data-c="知识图谱">
+<section data-c="日程领域模型">
 <small>02　/　时间与忙闲</small>
 <h2>参加一场活动，就一定没空吗？</h2>
 <div class="split">
@@ -188,8 +189,8 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="ruler"><span>23:30</span><b>值班</b><span>次日 00:30</span><b>交接会</b><span>01:00</span></div>
 <p>跨午夜按完整日期时间计算。区间左闭右开，00:30 结束的值班和同一刻开始的交接会可以首尾相接。</p>
 </section>
-<section data-c="知识图谱">
-<small>02　/　Reference · 自然语言引用</small>
+<section data-c="操作目标与变更历史">
+<small>03　/　Reference · 自然语言引用</small>
 <h2>同样找到两个候选，什么时候需要追问？</h2>
 <p>「把<mark>三点的会</mark>改到<em>五点</em>。」三点用来定位已有日程，五点是要写入的新值。</p>
 <table><thead><tr><th>用户怎么说</th><th>工具找到什么</th><th>模型如何判断</th></tr></thead>
@@ -198,8 +199,8 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <tr><td>取消明天下午所有的会议</td><td>两场会议</td><td>范围明确，两场都是目标</td></tr></tbody></table>
 <div class="note">提到的人或时间可能只是查找线索。程序返回候选，模型结合上下文判断用户委托的范围。</div>
 </section>
-<section data-c="知识图谱">
-<small>02　/　Action · 领域动作</small>
+<section data-c="操作目标与变更历史">
+<small>03　/　Action · 领域动作</small>
 <h2>为什么要把改期本身记录下来？</h2>
 <div class="split">
 <div><h3>同样从三点改到四点</h3><p>「往后推一小时」给出相对偏移。<br>「改到下午四点」给出目标时刻。</p>
@@ -209,8 +210,8 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 </div>
 <div class="note">周历手动改期和助手代办都会留下回执。回执记录发起人、来源、保存时间和执行结果，可以区分谁发起、通过什么途径修改。</div>
 </section>
-<section data-c="知识图谱">
-<small>02　/　Outputs 与 Mutations</small>
+<section data-c="操作目标与变更历史">
+<small>03　/　Outputs 与 Mutations</small>
 <h2>查过、算过和改过，分别留下什么？</h2>
 <table><thead><tr><th>Action · 动作</th><th>Outputs · 得到的结果</th><th>Mutations · 实际变化</th></tr></thead>
 <tbody><tr><td>查明天下午的会</td><td>15:00 评审，16:30 面试</td><td>无</td></tr>
@@ -219,8 +220,8 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <h3>3 个动作，1 次改期，2 个字段发生变化。</h3>
 <p>查询和推演可以独立完成用户任务。统计改期次数时，只数实际改变时间的改期动作。</p>
 </section>
-<section data-c="知识图谱">
-<small>02　/　Action History · 设计取舍</small>
+<section data-c="操作目标与变更历史">
+<small>03　/　Action History · 设计取舍</small>
 <h2>保留每次操作，撤销也有自己的记录</h2>
 <div class="split">
 <div><h3>版本树</h3><div class="diagram"><svg class="tree" viewBox="0 0 500 190" role="img" aria-label="15点改到16点，从16点分出17点和14点两个版本">
@@ -234,8 +235,8 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 </div>
 <p class="aside">图中用撤销改期解释补偿机制。当前产品保存写入回执和前后快照，支持恢复已删除的日程，尚未提供任意改期撤销。</p>
 </section>
-<section data-c="知识图谱" id="case">
-<small>02　/　Session 与 Operation</small>
+<section data-c="对话上下文与检索" id="case">
+<small>04　/　Session 与 Operation</small>
 <h2>一次会话，三轮对话，一个改期任务</h2>
 <nav id="steps" aria-label="改期步骤"><button>01　消歧</button><button>02　推演</button><button>03　改期</button></nav>
 <div class="split"><div aria-live="polite"><h3 id="ask"></h3><p id="out"></p><p id="change"></p></div>
@@ -244,15 +245,15 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="grid"><div class="event" id="meeting">项目评审</div><div class="interview">产品面试</div></div></div></div>
 <div class="note" id="taskStep"></div>
 </section>
-<section data-c="知识图谱">
-<small>02　/　检索路径</small>
+<section data-c="对话上下文与检索">
+<small>04　/　检索路径</small>
 <h2>问题变了，需要的证据也会变</h2>
 <nav id="routes" aria-label="切换问题"><button>谁和我开会最多？</button><button>我什么时候有空？</button><button>评审改过几次？</button><button>为什么放弃四点？</button></nav>
 <div class="diagram" id="map"></div>
 <div class="note" id="answer" aria-live="polite"></div>
 </section>
 <section data-c="Agent Loop">
-<small>03　/　Agent Loop</small>
+<small>05　/　Agent Loop</small>
 <h2>模型根据每次工具返回的结果，决定下一步</h2>
 <div class="diagram"><svg viewBox="0 0 1160 314" role="img" aria-label="用户输入与上下文进入模型。模型可以直接答复或追问，也可以调用工具。工具结果返回模型，可重复多轮。">
 <rect x="6" y="23" width="260" height="86"/><text x="136" y="74">用户输入与上下文</text>
@@ -267,7 +268,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="note">例如「把和老王的会推迟半小时」。模型先查日程。若有两场无法区分，就追问用户。若目标唯一，就继续调用改期工具，再根据回执答复。</div>
 </section>
 <section data-c="Agent Loop">
-<small>03　/　工具设计</small>
+<small>05　/　工具设计</small>
 <h2>日程智能体可以调用哪些工具？</h2>
 <div id="tools">
 <table>
@@ -293,7 +294,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="note">模型根据用户目标组合这 10 个工具。例如，统计共同参会次数可以复用日程检索和人物查询。</div>
 </section>
 <section data-c="Agent Loop">
-<small>03　/　决策与约束</small>
+<small>05　/　决策与约束</small>
 <h2>模型选择行动，程序核实事实</h2>
 <p>「明天下午找个空档，和老王开一个半小时的评审，尽量早点。」</p>
 <div class="rows">
@@ -304,7 +305,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="note">工具按领域能力拆分。同样的工具可以组合起来回答咨询、比较方案或执行委托。</div>
 </section>
 <section data-c="Agent Loop">
-<small>03　/　冲突策略</small>
+<small>05　/　冲突策略</small>
 <h2>同样重叠半小时，三种处理方式</h2>
 <p>评审原定 15:00–16:00，面试占用 16:30–17:30。下面三种说法从相同初始状态出发。</p>
 <div class="rows">
@@ -315,7 +316,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <p>时间区间采用左闭右开。若改到 15:30，评审结束时面试刚好开始，两场可以首尾相接。</p>
 </section>
 <section data-c="技术选型" id="framework">
-<small>04　/　框架选型</small>
+<small>06　/　框架选型</small>
 <h2>为什么选择 LangChain 和 LangGraph？</h2>
 <div class="split">
 <div><h3>项目用到了什么？</h3>
@@ -330,7 +331,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="note">两节点循环也能手写。AI 编程工具降低了实现成本，团队仍要长期阅读、维护和交接代码。</div>
 </section>
 <section data-c="技术选型">
-<small>04　/　系统架构</small>
+<small>06　/　系统架构</small>
 <h2>从用户输入到日程保存，系统如何分工？</h2>
 <div class="diagram"><svg viewBox="0 0 1160 318" role="img" aria-label="网页通过 FastAPI 发送请求并通过 SSE 接收进度。对话进入智能体，智能体调用模型和领域工具。手动编辑和工具共享业务库，会话另行保存。">
 <rect x="4" y="25" width="190" height="92"/><text x="99" y="63">网页工作空间</text><text class="label" x="99" y="94">对话与周历</text>
@@ -351,7 +352,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="note">对话改期和周历编辑共用同一套日程读写逻辑。业务变更和回执在同一事务中提交，连接中断后仍能按请求核对结果。</div>
 </section>
 <section data-c="总结">
-<small>05　/　功能总结</small>
+<small>07　/　功能总结</small>
 <h2>日程助理能做什么？</h2>
 <div class="rows">
 <div><b>自主推理与多轮对话</b><p>模型决定查询、追问或继续执行。用户可展开每轮执行记录，核对助手调用了哪些工具。</p></div>
@@ -361,7 +362,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 </div>
 </section>
 <section data-c="扩展设想 · 智能体评测">
-<small>06　/　评测设计　·　待实现</small>
+<small>08　/　评测设计　·　待实现</small>
 <h2>如何评价日程智能体的表现？</h2>
 <div class="split">
 <div><h3>为什么难评？</h3>
@@ -382,7 +383,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 </div>
 </section>
 <section data-c="扩展设想 · 智能体评测">
-<small>06　/　自动化评测　·　待实现</small>
+<small>08　/　自动化评测　·　待实现</small>
 <h2>同一项委托，分别核对过程、结果和回复</h2>
 <p>「评审推迟一小时会撞期吗？如果会，帮我找个别的时间。先别改日程。」</p>
 <div class="diagram"><svg viewBox="0 0 1160 244" role="img" aria-label="为每次试验重置日历和时间，用脚本或模拟用户驱动智能体，采集执行轨迹、业务状态和回复，分别评分并进行人工校准。">
@@ -398,8 +399,8 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <p>用程序核对写入记录和时间约束，用模型辅助评价解释和语气，再用人工样本校准评分。</p>
 <div class="note">先用固定脚本做小规模回归。对话分支增多后再引入模拟用户。每个场景重复运行，比较各版本的成功率和误写入率。</div>
 </section>
-<section data-c="扩展设想 · 多用户协作">
-<small>07　/　多用户日历　·　待实现</small>
+<section data-c="扩展设想 · 多用户协作" data-group="扩展设想 · 产品方向">
+<small>09　/　多用户日历　·　待实现</small>
 <h2>从个人日历到多人协作，谁能看，谁能改？</h2>
 <p>「下周帮我和老王找一个共同空档。只让他看到我什么时候有空。」</p>
 <div class="rows">
@@ -410,7 +411,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="note">共同空档只需要忙闲信息。工具在数据返回模型之前就应过滤无权查看的内容。</div>
 </section>
 <section data-c="扩展设想 · 组织与人物">
-<small>07　/　人物关系　·　待实现</small>
+<small>09　/　人物关系　·　待实现</small>
 <h2>从「和老王开会」到「约上项目组的负责人」</h2>
 <div class="diagram"><svg viewBox="0 0 1160 215" role="img" aria-label="星河科技下设研发部，王伟隶属研发部，向李敏汇报，同时负责项目组甲。">
 <rect x="2" y="68" width="190" height="74"/><text x="97" y="114">星河科技</text>
@@ -427,7 +428,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 </div>
 </section>
 <section data-c="扩展设想 · 主动协助">
-<small>07　/　日程类型与偏好　·　待实现</small>
+<small>09　/　日程类型与偏好　·　待实现</small>
 <h2>从记下一件事，到持续帮用户跟进</h2>
 <p>「每周五下班前交周报。帮我找一小时写，尽量放在上午，开始前十分钟提醒我。」</p>
 <div class="rows">
@@ -455,6 +456,12 @@ function show(i){
   window.scrollTo(0,0)
 }
 pages.forEach((s,n)=>{
+  const number=s.querySelector('small').textContent.slice(0,2)
+  if(!n || pages[n-1].querySelector('small').textContent.slice(0,2)!==number){
+    const heading=document.createElement('h3')
+    heading.textContent=number+'　'+(s.dataset.group||s.dataset.c)
+    $('menu').append(heading)
+  }
   const b=document.createElement('button')
   b.textContent=String(n+1).padStart(2,'0')+'　'+(s.querySelector('h1,h2').textContent)
   b.onclick=()=>{$('menu').close();show(n)}
