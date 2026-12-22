@@ -245,8 +245,11 @@ class Conversations:
                                 meta["charts"] = [r for r in final_conflicts(saved) if r.get("conflicts")]
                             record(step=f"{tool} {text}")
                         else:
-                            snapshot = value.text
-                            if tool == "availability":
+                            if tool != "query_database":
+                                snapshot = value.text
+                            if tool == "query_database":
+                                summary = f"只读查询 · {len(payload['rows'])} 行" + ("（已截断）" if payload["truncated"] else "")
+                            elif tool == "availability":
                                 summary = f"空闲 {len(payload['free'])} 段 · 忙碌 {payload['busy_minutes']} 分钟"
                             elif tool == "compare_schedule":
                                 meta.setdefault("charts", []).append(payload)

@@ -13,6 +13,7 @@ from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import tools_condition
 from pydantic import ValidationError
 
+from backend.query import SCHEMA, query_database
 from backend.store import DB, Invalid, Operation
 from backend.tools import (availability, compare_schedule, confirmation, create_people, create_person, delete_schedule,
                            final_conflicts, group_people, history, list_people, merge_people, request_id, save_schedule,
@@ -37,7 +38,7 @@ PROMPT = """你是中文个人日程助手。用简短自然的中文回答，�
 
 
 def system_message():
-    return SystemMessage(PROMPT + datetime.now().strftime("\n现在是 %Y-%m-%d %H:%M，星期%u。"))
+    return SystemMessage(PROMPT + "\n" + SCHEMA + datetime.now().strftime("\n现在是 %Y-%m-%d %H:%M，星期%u。"))
 
 
 WRITES = {"create_person", "create_people", "save_schedule", "delete_schedule", "merge_people", "update_person"}
@@ -113,7 +114,7 @@ def pending_calls(calls, created, attempted):
 
 
 def build_agent(model):
-    tools = [availability, list_people, create_person, create_people, update_person, merge_people, search_schedule,
+    tools = [query_database, availability, list_people, create_person, create_people, update_person, merge_people, search_schedule,
              compare_schedule, save_schedule, delete_schedule, history]
     available = {t.name: t for t in tools}
     chat = model.bind_tools(tools)
