@@ -10,10 +10,10 @@ request_id: ContextVar[str | store.Operation | None] = ContextVar("request_id", 
 
 
 @tool
-def list_people() -> str:
-    """读取所有人物及 ID、别名，保留同名项。"""
+def list_people(include_self: bool = False) -> str:
+    """读取联系人及 ID、别名。include_self=true 时首项为本人资料。"""
     with store.database() as db:
-        return json.dumps(store.people(db), ensure_ascii=False)
+        return json.dumps(([store.profile(db)] if include_self else []) + store.people(db), ensure_ascii=False)
 
 
 @tool
@@ -35,10 +35,12 @@ def merge_people(first: int, second: int) -> dict:
 
 
 @tool
-def search_schedule(start: str | None = None, end: str | None = None, item_id: int | None = None) -> list:
-    """按相交区间或日程 ID 读取候选，按时间排序。起点包含、终点不含，省略则不限。按人或标题查询时从结果比较。"""
+def search_schedule(start: str | None = None, end: str | None = None, item_id: int | None = None,
+                    attending: bool | None = None, busy: bool | None = None) -> list:
+    """按相交区间或日程 ID 读取候选，按时间排序。起点包含、终点不含，省略则不限。attending 筛本人参与，busy 筛本人时间占用，省略时返回全部状态。"""
     with store.database() as db:
-        return store.schedule(db, start, end, item_id)
+        return [i for i in store.schedule(db, start, end, item_id)
+                if (attending is None or i["attending"] == attending) and (busy is None or i["busy"] == busy)]
 
 
 @tool
@@ -53,9 +55,13 @@ def compare_schedule(item_ids: list[int]) -> dict:
 
 @tool
 def preview_schedule(start: str, item_id: int | None = None, end: str | None = None,
-                     title: str | None = None) -> dict:
+                     title: str | None = None, attending: bool | None = None, busy: bool | None = None) -> dict:
     """只读推演新时间并检查重叠。已有日程传 ID 保持时长，新增假设可给标题。"""
     fields = {"start": start}
+    if attending is not None:
+        fields["attending"] = attending
+    if busy is not None:
+        fields["busy"] = busy
     if end:
         fields["end"] = end
     if not item_id:
@@ -67,8 +73,9 @@ def preview_schedule(start: str, item_id: int | None = None, end: str | None = N
 @tool
 def save_schedule(item_id: int | None = None, title: str | None = None, start: str | None = None,
                   end: str | None = None, location: str | None = None,
-                  person_ids: list[int] | None = None, names: list[str] | None = None) -> dict:
-    """实际创建或修改一项。创建给标题和开始时间；修改传日程 ID 和变化字段。参与人传完整 ID 列表或姓名，空数组清空。"""
+                  person_ids: list[int] | None = None, names: list[str] | None = None,
+                  attending: bool | None = None, busy: bool | None = None) -> dict:
+    """实际创建或修改一项。创建给标题和开始时间；修改传日程 ID 和变化字段。其他参与人传完整 ID 列表或姓名，空数组清空其他人。attending 表示本人参与，busy 表示占用本人时间。"""
     fields = {k: v for k, v in locals().items() if k != "item_id" and v is not None}
     if not fields:
         raise store.Invalid("请说明要修改什么。")
@@ -115,8 +122,12 @@ def confirmation(result):
     text += f"\n{item['start'].replace('T', ' ')} 至 {item['end'].replace('T', ' ')}"
     if item["location"]:
         text += " · " + item["location"]
+    before = result.get("before") or {}
+    if "attending" in item and (not item["attending"] or not item["busy"]
+                                or before.get("attending") is False or before.get("busy") is False):
+        text += "\n" + ("我参加" if item["attending"] else "我不参加") + (" · 忙碌" if item["busy"] else " · 空闲")
     if item["people"]:
-        text += "\n参与人：" + "、".join(p["name"] for p in item["people"])
+        text += ("\n其他参与人：" if item.get("attending", True) else "\n参与人：") + "、".join(p["name"] for p in item["people"])
     for c in result["conflicts"]:
         start = max(c["start"], item["start"]).replace("T", " ")
         end = min(c["end"], item["end"]).replace("T", " ")

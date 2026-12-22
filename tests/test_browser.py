@@ -591,3 +591,32 @@ def test_recover_person_deletion_after_reload(desktop):
     page.locator("#peopleTab").click()
     expect(page.locator("#count")).to_have_text("0 人")
     expect(page.locator("#add")).to_be_enabled()
+
+
+def test_self_and_busy_controls(desktop):
+    client, page, _ = desktop
+    create_person.invoke({"name": "老王"})
+    today = str(date.today())
+    for title in ["晨会", "例会"]:
+        save_schedule.invoke(dict(title=title, start=today+"T09:00", names=["老王"]))
+    open_people(page, client)
+    page.locator(".selfLink").click()
+    page.locator("#person [name=name]").fill("小陈")
+    page.locator("#savePerson").click()
+    expect(page.locator(".selfLink")).to_contain_text("小陈")
+    page.locator("#scheduleTab").click()
+    page.locator(".event[data-id='1']").click()
+    expect(page.locator("#participants summary")).to_contain_text("我、老王")
+    page.locator("#attending").uncheck()
+    expect(page.locator("#busy")).not_to_be_checked()
+    expect(page.locator("#overlap")).to_be_empty()
+    page.locator("#busy").check()
+    expect(page.locator("#overlap")).to_contain_text("例会")
+    page.locator("#busy").uncheck()
+    page.locator("#saveItem").click()
+    expect(page.locator(".event.free")).to_contain_text("我不参加")
+    expect(page.locator(".col .stripe")).to_have_count(0)
+    page.locator("#listView").click()
+    expect(page.locator("#entries")).to_contain_text("我不参加 · 空闲")
+    expect(page.locator("#entries .conflict")).to_have_count(0)
+    assert client.get("/items/1").json()["people"] == [{"id": 1, "name": "老王"}]

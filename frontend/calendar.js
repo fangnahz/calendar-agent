@@ -29,6 +29,10 @@ function createAt(d, minute, copy) {
   })
 }
 
+function statusText(i) {
+  if (!i.attending) return i.busy?'我不参加 · 忙碌':'我不参加 · 空闲'
+  return i.busy?'':'空闲'
+}
 function agenda() {
   $('#agenda').hidden = !listing
   $('#heads').hidden = $('#hours').hidden = listing
@@ -37,7 +41,7 @@ function agenda() {
   if (!listing) return
   const list=$('#entries'), first=monday(focus), filter=$('#filter').value.trim().toLowerCase()
   visible=items.filter(i=>i.start<date(day(first,7)) && i.end>date(first)+'T00:00' &&
-    [i.title,i.location,...i.people.map(p=>p.name)].some(v=>v.toLowerCase().includes(filter)))
+    [i.title,i.location,statusText(i),...i.people.map(p=>p.name)].some(v=>v.toLowerCase().includes(filter)))
   for (const key of picked) if (!visible.some(i=>i.id===key)) picked.delete(key)
   list.replaceChildren()
   let previous
@@ -61,9 +65,9 @@ function agenda() {
     }
     const details=el('div')
     const end=item.end.slice(0,10)===start ? item.end.slice(11) : item.end.slice(5).replace('T',' ')
-    details.append(el('b',item.title),el('small',[item.location,...item.people.map(p=>p.name)].filter(Boolean).join(' · ')))
+    details.append(el('b',item.title),el('small',[statusText(item),item.location,...item.people.map(p=>p.name)].filter(Boolean).join(' · ')))
     row.append(el('time',item.start.slice(11)+' – '+end),details)
-    if (items.some(other=>other.id!==item.id && other.start<item.end && other.end>item.start))
+    if (item.busy && items.some(other=>other.busy && other.id!==item.id && other.start<item.end && other.end>item.start))
       row.append(el('small','重叠','conflict'))
     list.append(row)
   }
@@ -190,13 +194,15 @@ function column(d) {
     lanes[lane] = part
     group.width = lanes.length
     Object.assign(part,{group,lane})
-    for (const p of active) markOverlap(col,part.start,Math.min(part.end,p.end))
+    for (const p of active) if (part.item.busy && p.item.busy) markOverlap(col,part.start,Math.min(part.end,p.end))
   }
   for (const {item,start,end,lane,group} of parts) {
-    const node = button(item.title, () => openItem(item), 'event')
+    const caption = [item.title,statusText(item)].filter(Boolean).join(' · ')
+    const node = button(caption, () => openItem(item), 'event')
     node.dataset.id = item.id
     node.classList.toggle('selected', item.id === selected)
-    node.title = item.title+' · '+item.start.replace('T',' ')+' 至 '+item.end.replace('T',' ')
+    node.classList.toggle('free',!item.busy)
+    node.title = caption+' · '+item.start.replace('T',' ')+' 至 '+item.end.replace('T',' ')
     node.setAttribute('aria-label',node.title)
     node.append(el('small',start ? item.start.slice(11) : '00:00'))
     Object.assign(node.style,{top:percent(start),height:'max(5px,'+percent(end-start)+')',
@@ -258,7 +264,7 @@ export async function loadCalendar(position=false) {
 function participants(ids) {
   const area = $('#participants div')
   area.replaceChildren()
-  const names = []
+  const names = $('#attending').checked ? ['我'] : []
   for (const p of people) {
     const label = el('label'), input = el('input')
     input.type = 'checkbox'
@@ -268,14 +274,14 @@ function participants(ids) {
     label.append(input,p.name+' · '+p.id)
     area.append(label)
   }
-  if (!people.length) area.textContent = '请先在人物页添加参与人'
-  $('#participants summary').textContent = '参与人 · '+(names.join('、') || '未选择')
+  if (!people.length) area.textContent = '可在人物页添加其他联系人'
+  $('#participants summary').textContent = '参与人（'+names.length+'） · '+(names.join('、') || '未选择')
 }
 function checked() {
-  return Array.from(editor.querySelectorAll(':checked'), n=>Number(n.value))
+  return Array.from(editor.querySelectorAll('#participants input:checked'), n=>Number(n.value))
 }
 export function setPeople(rows) {
-  people = rows
+  people = rows.filter(p=>!p.is_self)
   if (!editor.hidden && !saving) participants(participantDraft ?? baseline.person_ids)
 }
 function changes() {
@@ -287,6 +293,10 @@ function changes() {
   }
   if (participantDraft && String(participantDraft)!==String(baseline.person_ids)) patch.person_ids = participantDraft
   if (!selected) patch.person_ids=participantDraft ?? baseline.person_ids
+  for (const key of ['attending','busy']) {
+    const value = $('#'+key).checked
+    if (!selected || value!==baseline[key] || (key==='busy' && 'attending' in patch)) patch[key]=value
+  }
   return patch
 }
 export function dirtyItem() { return Object.keys(changes()).length>0 }
@@ -295,7 +305,9 @@ function update() {
   const invalid=!start.value || !end.value || start.value>=end.value
   $('#quoteItem').disabled = saving || dirtyItem()
   $('#saveItem').disabled = saving || !dirtyItem() || !title.value.trim() || invalid
-  const overlap=items.filter(i=>i.id!==selected && i.start<end.value && i.end>start.value)
+  const busy=$('#busy').checked
+  $('#availability').textContent=busy?'忙碌':'空闲'
+  const overlap=items.filter(i=>busy && i.busy && i.id!==selected && i.start<end.value && i.end>start.value)
   $('#overlap').textContent=invalid?'结束时间须晚于开始时间':overlap.length ?
     '与 '+overlap.map(i=>i.title).join('、')+' 时间重叠' : ''
   $('#itemInfo').textContent = dirtyItem() ? '未保存' : ''
@@ -306,7 +318,8 @@ function edit(item) {
   for (const n of document.querySelectorAll('.event')) n.classList.toggle('selected', Number(n.dataset.id)===selected)
   if (!item) return
   participantDraft = null
-  baseline = {...item, person_ids:item.people.map(p=>p.id)}
+  baseline = {attending:true,busy:true,...item, person_ids:item.people.map(p=>p.id)}
+  for (const key of ['attending','busy']) $('#'+key).checked=baseline[key]
   for (const name of fields) editor.elements.namedItem(name).value = item[name]
   $('#editorTitle').textContent=selected?'日程详情':'新建日程'
   $('#saveItem').textContent=selected?'保存修改':'创建日程'
@@ -350,7 +363,10 @@ export function calendar(save) {
   $('#undo').onclick = () => edit(items.find(i=>i.id===selected))
   editor.oninput = update
   editor.onchange = e => {
-    if (e.target.type==='checkbox') {
+    if (e.target.id==='attending') {
+      $('#busy').checked=e.target.checked
+      participants(participantDraft ?? baseline.person_ids)
+    } else if (e.target.closest('#participants')) {
       participantDraft = checked()
       participants(participantDraft)
     }

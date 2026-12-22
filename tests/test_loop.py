@@ -98,3 +98,16 @@ def test_mixed_proposal_requires_fresh_decision(run):
 def test_failed_write_cannot_be_called_done(run):
     answer = run("安排讨论", call("save_schedule", title="讨论"), AIMessage(content="核对完毕"))
     assert "开始时间" in answer and "已创建" not in answer
+
+
+def test_leave_without_deleting(run):
+    run("创建老王", call("create_person", name="老王"), AIMessage(content="核对完毕"))
+    run("明早和老王开会", call("save_schedule", title="晨会", start="2027-01-02T09:00", names=["老王"]),
+        AIMessage(content="核对完毕"))
+    answer = run("晨会我不去了", call("search_schedule"), call("save_schedule", item_id=1, attending=False),
+                 AIMessage(content="核对完毕"))
+    assert "我不参加 · 空闲" in answer and "老王" in answer
+    from backend.tools import history
+    last = history.invoke({"item_id": 1})[0]
+    assert last["actor_id"] == 0 and last["source"] == "agent"
+    assert last["item"]["people"] == last["before"]["people"]

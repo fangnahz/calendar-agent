@@ -81,12 +81,12 @@ function chart(plan,saved) {
     const x=time(item.start), y=time(item.end)
     const format=s=>s.slice(5).replace('T',' ')
     const range=format(item.start)+' – '+(item.end.slice(0,10)===item.start.slice(0,10)?item.end.slice(11):format(item.end))
-    node.append(el('p',label+' · '+item.title+'  '+range),bar)
+    node.append(el('p',label+' · '+item.title+(item.attending===false?' · 我不参加':'')+(item.busy===false?' · 空闲':'')+'  '+range),bar)
     Object.assign(segment.style,{left:pct(x-start),width:pct(y-x)})
     bar.append(segment)
     const others = plan.comparison || (item===plan.item ? plan.conflicts : [plan.item])
     if (item!==plan.before) for (const other of others) {
-      if (item===other) continue
+      if (item===other || item.busy===false || other.busy===false) continue
       const a=Math.max(x,time(other.start)), b=Math.min(y,time(other.end))
       if (b<=a) continue
       const stripe=el('i',null,'stripe')

@@ -20,13 +20,13 @@ function update() {
 function edit(person, adding=false) {
   selected = person?.id
   form.hidden = !person && !adding
-  $('#personTitle').textContent = selected ? '编辑人物' : '新增人物'
+  $('#personTitle').textContent = selected===0 ? '本人资料' : selected ? '编辑人物' : '新增人物'
   $('#personID').textContent = selected ? 'ID '+selected : ''
   original = {name:person?.name || '', aliases:person?.aliases?.join('，') || ''}
   name.value = original.name
   aliases.value = original.aliases
   update()
-  for (const row of list.querySelectorAll('.personLink')) row.setAttribute('aria-pressed',selected===Number(row.dataset.id))
+  for (const row of list.querySelectorAll('[data-id]')) row.setAttribute('aria-pressed',selected===Number(row.dataset.id))
 }
 function select(person) {
   if (locked || (!form.hidden && selected === person?.id)) return
@@ -54,15 +54,15 @@ async function removePerson(p) {
 }
 function draw() {
   list.replaceChildren()
-  $('#count').textContent = people.length+' 人'
-  if (!people.length) list.append(el('p','还没有人物。可以直接新增，或在对话中创建。','mut'))
+  $('#count').textContent = (people.length-1)+' 人'
   for (const p of people) {
-    const row = button('',()=>select(p),'personLink')
+    const row = button('',()=>select(p),p.is_self?'selfLink':'personLink')
     row.dataset.id = p.id
     row.setAttribute('aria-pressed',p.id===selected)
     row.append(el('span',Array.from(p.name)[0],'avatar'),el('span',p.name,'ellipsis'))
-    if (p.aliases) row.append(el('small',p.aliases.join('、'),'ellipsis'))
-    row.append(el('span','ID '+p.id,'tag'))
+    if (p.aliases?.length) row.append(el('small',p.aliases.join('、'),'ellipsis'))
+    row.append(el('span',p.is_self?'本人':'ID '+p.id,'tag'))
+    if (p.is_self) { list.append(row); continue }
     const group = el('div',null,'row')
     const more = button('•••',()=>{
       if (locked) return
@@ -77,16 +77,18 @@ function draw() {
     group.append(row,more)
     list.append(group)
   }
+  if (people.length===1) list.append(el('p','还没有其他联系人。可以直接新增，或在对话中创建。','mut'))
 }
 export async function loadPeople() {
   const seq = ++revision
   const notice = $('#peopleInfo')
   try {
-    const rows = await read('/people')
+    const [me,contacts] = await Promise.all([read('/me'),read('/people')])
+    const rows = [me,...contacts]
     if (seq!==revision) return
     people = rows
     notice.replaceChildren()
-    if (!locked && !dirty() && selected) edit(rows.find(p=>p.id===selected))
+    if (!locked && !dirty() && selected!=null) edit(rows.find(p=>p.id===selected))
     draw()
     setPeople(rows)
   } catch {
@@ -108,7 +110,7 @@ function pending(record, resolve) {
   const label = record.operation==='deletePerson' ? '删除人物 ID '+record.id :
     record.operation ? ({create:'新增日程',delete:'删除日程',restore:'恢复日程'})[record.operation] :
     record.item ? '日程 ID '+record.item :
-    (record.id?'编辑人物 ID '+record.id:'新增人物')+' · '+(record.name ?? '别名')
+    (record.id===0?'编辑本人资料':record.id?'编辑人物 ID '+record.id:'新增人物')+' · '+(record.name ?? '别名')
   async function verify(stop=false) {
     const task = check(record.request, stop)
     if (!task) return
@@ -193,7 +195,7 @@ export function dataPanel() {
     if (locked || !dirty() || !name.value.trim()) return
     const body = {id:selected}
     if (name.value!==original.name) body.name=name.value.trim()
-    if (!selected || aliases.value!==original.aliases) {
+    if (selected==null || aliases.value!==original.aliases) {
       body.aliases=aliases.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)
     }
     locked=true

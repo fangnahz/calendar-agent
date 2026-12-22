@@ -107,6 +107,11 @@
         <label>开始时间<input name="start" type="datetime-local" required></label>
         <label>结束时间<input name="end" type="datetime-local" required></label>
       </div>
+      <div class="myStatus row">
+        <label><input type="checkbox" id="attending">我参加</label>
+        <label><input type="checkbox" id="busy">占用我的时间</label>
+        <small id="availability"></small>
+      </div>
       <details id="participants"><summary>参与人</summary><div></div></details>
       <div id="overlap" role="status"></div>
       <div class="row actions">
@@ -119,7 +124,7 @@
     </form>
   </div>
   <div id="directory" hidden>
-    <div class="row"><h2>人物名单</h2><small id="count"></small><button class="primary icon push" id="add" title="新增人物" aria-label="新增人物">＋</button></div>
+    <div class="row"><h2>联系人</h2><small id="count"></small><button class="primary icon push" id="add" title="新增人物" aria-label="新增人物">＋</button></div>
     <div id="peopleInfo" role="status"></div>
     <div id="people"></div>
     <form id="person" hidden>

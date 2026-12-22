@@ -71,3 +71,54 @@ def test_batch_people_rollback_and_replay():
     assert store.write("batch", "people", names=["甲", "乙"]) == saved
     with store.database() as db:
         assert store.people(db) == saved["people"] == [{"id": 1, "name": "甲"}, {"id": 2, "name": "乙"}]
+
+
+def test_profile_and_personal_availability():
+    import json
+    assert json.loads(list_people.invoke({"include_self": True}))[0]["is_self"]
+    assert not store.DB.exists()
+    store.write("me", "person", person_id=0, name="小陈", aliases=["陈总"])
+    store.write("alias", "person", person_id=0, name=None, aliases=["小陈同学"])
+    assert json.loads(list_people.invoke({"include_self": True}))[0]["name"] == "小陈"
+    assert create_person.invoke({"name": "老王"})["id"] == 1
+    with pytest.raises(store.Invalid):
+        create_person.invoke({"name": "本人"})
+    with pytest.raises(store.Invalid):
+        store.write("remove", "delete_person", person_id=0)
+    with pytest.raises(store.Invalid):
+        merge_people.invoke({"first": 0, "second": 1})
+    start = "2027-01-02T09:00"
+    first = save_schedule.invoke(dict(title="晨会", start=start, names=["老王"]))["item"]
+    assert first["attending"] and first["busy"]
+    second = save_schedule.invoke(dict(title="代记", start=start, attending=False))
+    assert not second["conflicts"] and not second["item"]["busy"]
+    assert not preview_schedule.invoke(dict(start=start, item_id=2))["conflicts"]
+    assert preview_schedule.invoke(dict(start=start, item_id=2, busy=True))["conflicts"] == [first]
+    assert save_schedule.invoke(dict(item_id=2, busy=True))["conflicts"] == [first]
+    assert search_schedule.invoke(dict(attending=False, busy=True))[0]["id"] == 2
+    assert not save_schedule.invoke(dict(item_id=1, busy=False))["conflicts"]
+    assert not save_schedule.invoke(dict(item_id=1, title="周会"))["item"]["busy"]
+    store.write("delete", "delete_items", ids=[1, 2])
+    restored = store.write("restore", "restore_items", deletion="delete")["restored"]
+    assert [(r["attending"], r["busy"]) for r in restored] == [(True, False), (False, True)]
+    assert restored[0]["people"] == first["people"]
+    assert history.invoke({})[0]["source"] == "manual"
+
+
+def test_old_schedule_read_and_upgrade():
+    import sqlite3
+    store.DB.parent.mkdir()
+    with sqlite3.connect(store.DB) as db:
+        db.executescript("""
+            CREATE TABLE person(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            CREATE TABLE item(id INTEGER PRIMARY KEY, title TEXT, start TEXT, end TEXT, location TEXT);
+            CREATE TABLE participant(item INTEGER, person INTEGER, PRIMARY KEY(item,person));
+            INSERT INTO item VALUES(7,'午餐','2027-01-02T12:00','2027-01-02T13:00','');
+            INSERT INTO person VALUES(3,'小王');
+            INSERT INTO participant VALUES(7,3);
+        """)
+    before = store.DB.read_bytes()
+    item = search_schedule.invoke({})[0]
+    assert item["attending"] and item["busy"] and store.DB.read_bytes() == before
+    result = save_schedule.invoke(dict(item_id=7, attending=False))
+    assert not result["item"]["busy"] and result["item"]["people"] == [{"id": 3, "name": "小王"}]

@@ -32,7 +32,7 @@ class Turn(BaseModel):
 
 class Person(BaseModel):
     request: UUID
-    id: int | None = Field(default=None, gt=0)
+    id: int | None = Field(default=None, ge=0)
     name: str | None = None
     aliases: list[str] | None = None
 
@@ -58,6 +58,8 @@ class Item(BaseModel):
     start: str | None = None
     end: str | None = None
     location: str | None = None
+    attending: bool | None = None
+    busy: bool | None = None
     person_ids: list[int] | None = None
 
 
@@ -108,6 +110,11 @@ def create_app(model=None):
     @app.get("/")
     def index():
         return FileResponse(FRONTEND / "index.html")
+
+    @app.get("/me")
+    def me():
+        with store.database() as db:
+            return store.profile(db)
 
     @app.get("/people")
     def people():
