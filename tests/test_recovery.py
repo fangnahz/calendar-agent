@@ -309,3 +309,60 @@ def test_undo_restores_only_deletions_from_sequence(model):
     assert [r["id"] for r in result["restored"]] == [1, 2]
     with pytest.raises(store.Invalid):
         store.write("again", "restore_items", deletion="chat")
+
+
+def test_partial_progress_reconnect_and_no_replay(model):
+    key, session = str(uuid4()), str(uuid4())
+    entered, release = Event(), Event()
+    invoke = model.bind_tools.return_value.invoke
+
+    def reply(messages):
+        if messages[-1].type == "human":
+            return create("甲")
+        if json.loads(messages[-1].text)["name"] == "甲":
+            entered.set()
+            assert release.wait(10)
+            return create("乙")
+        raise TimeoutError("private")
+
+    invoke.side_effect = reply
+    with running_client(model) as client, ThreadPoolExecutor() as pool:
+        future = pool.submit(chat, client, session, "创建甲和乙", key)
+        try:
+            assert entered.wait(5)
+            partial = client.get(f"/requests/{key}").json()
+            assert partial["running"] and partial["result"]["person"]["name"] == "甲"
+            assert chat(client, session, "创建甲和乙", key)["turn"]["running"]
+        finally:
+            release.set()
+        last = future.result()
+        assert last["meta"]["progress"] == dict(tools=2, writes=2, people_created=2, errors=0, deferred=0)
+        assert "已创建甲" in last["answer"] and "已创建乙" in last["answer"]
+        assert "核对失败" in last["answer"] and "private" not in last["answer"]
+    with running_client(model) as client:
+        final = client.get(f"/requests/{key}").json()
+        assert not final.get("running")
+        assert [r["person"] for r in final["result"]["results"]] == client.get("/people").json()
+        assert chat(client, session, "创建甲和乙", key)["turn"]["answer"] == last["answer"]
+        assert invoke.call_count == 3
+
+
+def test_stream_failure_with_session_store_unavailable(model, monkeypatch):
+    from backend import conversation, journal
+
+    class InterruptedGraph:
+        def stream(self, *args, **kwargs):
+            conversation.before_call.get()("create_person")
+            key = conversation.request_id.get()
+            for i, name in enumerate(["甲", "乙"], 1):
+                store.write(store.Operation(key, i), "person", name=name)
+            path = store.DB.with_name("sessions.sqlite3")
+            path.rename(path.with_suffix(".backup"))
+            path.mkdir()
+            raise RuntimeError("private")
+
+    journal.initialize()
+    monkeypatch.setattr(conversation, "build_agent", lambda model: InterruptedGraph())
+    frames = list(conversation.Conversations(model).send("s", "k", "创建甲乙"))
+    assert "已创建甲" in frames[-1]["answer"] and "已创建乙" in frames[-1]["answer"]
+    assert "执行中断" in frames[-1]["answer"] and "历史保存失败" in frames[-1]["warning"]

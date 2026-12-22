@@ -75,7 +75,10 @@ def check(key, stop=False):
     except (sqlite3.Error, OSError):
         return {"state": "unknown"}
     if result:
-        return {"state": "saved", "result": result}
+        status = {"state": "saved", "result": result}
+        if row["phase"] == "writing":
+            status["running"] = True  # 已提交的步骤可核对，整轮仍可能继续写入。
+        return status
     if row["phase"] == "writing":
         return {"state": "running"}
     return {"state": "absent", "reason": row["reason"] or "未写入"}

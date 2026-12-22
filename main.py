@@ -10,7 +10,6 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langgraph.config import get_stream_writer
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import tools_condition
-
 from pydantic import ValidationError
 
 from backend.store import DB, Invalid, Operation
@@ -83,8 +82,10 @@ def pending_calls(calls, created, attempted):
                         else {**first, "name": "create_people", "args": {"names": unique}})
             if signature(proposed) not in attempted:
                 pending.insert(index, proposed)
-    reads = [c for c in pending if c["name"] not in WRITES]
-    return reads or pending[:1]
+    # 混合提议按原顺序先执行第一步，后续查询必须能看到刚提交的变更。
+    if any(c["name"] in WRITES for c in pending):
+        return pending[:1], len(pending) - 1
+    return pending, 0
 
 
 def build_agent(model):
@@ -115,20 +116,34 @@ def build_agent(model):
         if fatal:
             return program(fatal.text, "执行失败")
         candidates = set()
-        attempted = set()
-        # 相同读取在数据改变后仍可重新发起。写入去重覆盖整轮。
-        reads = set()
+        committed = set()
+        since_write = set()
+        proposed = {}
+        deferred = 0
         for message in turn:
             if isinstance(message, AIMessage):
-                for c in message.tool_calls:
-                    (attempted if c["name"] in WRITES else reads).add(signature(c))
-            if isinstance(message, ToolMessage) and message.status == "success":
-                if message.name in WRITES:
-                    reads.clear()
-                if message.name == "search_schedule":
+                proposed = {c["id"]: signature(c) for c in message.tool_calls}
+                deferred = message.response_metadata.get("deferred", 0)
+            elif isinstance(message, ToolMessage):
+                key = proposed[message.tool_call_id]
+                if message.status == "success" and message.name in WRITES:
+                    committed.add(key)
+                    # 数据变化后允许重查或重试曾因缺少依赖而失败的操作。
+                    since_write.clear()
+                else:
+                    since_write.add(key)
+                if message.name == "search_schedule" and message.status == "success":
                     candidates.update(item["id"] for item in json.loads(message.text))
         if observations:
-            emit(("note", f"核对本轮目标 · 已提交 {len(saved)} 次写入"))
+            progress = {"tools": len(observations), "writes": len(saved), "people_created": len(created),
+                        "errors": sum(m.status == "error" for m in observations), "deferred": deferred}
+            emit(("progress", progress))
+            if isinstance(messages[0], SystemMessage):
+                reminder = (f"本轮已提交 {len(saved)} 次写入，新建 {len(created)} 人。"
+                            "请逐一核对原始要求和实际回执，遗漏的继续执行，受阻的说明原因。")
+                if deferred:
+                    reminder += f"上次另有 {deferred} 个工具提议未执行，请根据用户授权和最新结果重新决定。"
+                messages = [SystemMessage(messages[0].text + "\n" + reminder), *messages[1:]]
         rechecking = False
         while True:
             before_call.get()("model")
@@ -144,7 +159,7 @@ def build_agent(model):
                     return program("不支持该操作。", "未执行")
                 emit(("note", "提议 " + "、".join(c["name"] for c in reply.tool_calls)))
                 try:
-                    calls = pending_calls(reply.tool_calls, created, attempted | reads)
+                    calls, remaining = pending_calls(reply.tool_calls, created, committed | since_write)
                 except Invalid as error:
                     return program(str(error), "等待补充姓名")
                 if not calls:
@@ -158,7 +173,7 @@ def build_agent(model):
                     emit(("note", "合并或筛选提议，其余操作按结果重新判断"))
                 if len(observations) + len(calls) > MAX_TOOLS:
                     return program("已达到本轮工具调用上限，请核对剩余要求。", "已停止")
-                reply = AIMessage(content="", tool_calls=calls)
+                reply = AIMessage(content="", tool_calls=calls, response_metadata={"deferred": remaining})
             if any(c["name"] in {"save_schedule", "delete_schedule"}
                    and c["args"].get("item_id") is not None
                    and c["args"]["item_id"] not in candidates for c in reply.tool_calls):
@@ -192,10 +207,18 @@ def build_agent(model):
             )]
         if reply.invalid_tool_calls:
             return program("工具参数不完整，请补充要求。", "未执行")
-        if not reply.tool_calls and saved:
+        if not reply.tool_calls and observations:
             extra = reply.text.strip()
-            if extra.rstrip("。！.!") == "核对完毕":
+            if not extra or extra.rstrip("。！.!") == "核对完毕":
+                if observations[-1].status == "error":
+                    return program(observations[-1].text, "执行失败")
+                if deferred:
+                    return program("仍有提议未执行，请核对剩余要求。", "已停止")
+                if not extra and saved:
+                    return program("模型未返回核对结果，请检查剩余要求。", "已保存 · 答复未收全")
                 extra = ""
+            if not saved:
+                return {"messages": [reply]}
             return program(extra, "已保存")
         return {"messages": [reply]}
 

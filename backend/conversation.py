@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import MessagesState
 
-from backend import journal
+from backend import journal, store
 from backend.journal import database, dump
 from backend.tools import confirmation, request_id
 from main import WRITES, before_call, build_agent, system_message, write_result
@@ -155,6 +155,7 @@ class Conversations:
         meta = {"trace": [], "merged": len(attempt.inputs)}
         steps = []
         snapshot = None
+        confirmations = []
         row_id = None
 
         def record(**fields):
@@ -216,6 +217,10 @@ class Conversations:
                         record(step="正在请求模型")
                         continue
                     kind, value = data
+                    if kind == "progress":
+                        meta["progress"] = value
+                        meta["trace"].append(["note", f"核对本轮目标 · 已提交 {value['writes']} 次写入"])
+                        continue
                     if kind == "result":
                         tool = value.name
                         if value.status == "error":
@@ -233,10 +238,11 @@ class Conversations:
                                 meta["deleted"] = True
                             meta["saved"] = True
                             result = write_result(value)
-                            meta["trace"].append(["result", confirmation(result)])
+                            confirmations.append(confirmation(result))
+                            meta["trace"].append(["result", confirmations[-1]])
                             if result.get("conflicts"):
                                 meta.setdefault("charts", []).append(result)
-                            record(step=f"{tool} {confirmation(result)}")
+                            record(step=f"{tool} {confirmations[-1]}")
                         else:
                             snapshot = value.text
                             if tool == "compare_schedule":
@@ -275,9 +281,15 @@ class Conversations:
             if snapshot:
                 meta["status"] = "查询已返回 · 答复未收全"
             if attempt.writing:
-                status = journal.check(key)
-                if status["state"] == "saved":
+                # 会话库本身可能已不可用，直接从业务库取本次全部已提交回执。
+                try:
+                    with store.database() as db:
+                        result = store.request_result(db, key)
+                except (OSError, sqlite3.Error):
+                    result = None
+                confirmed = confirmation(result) if result else "\n".join(confirmations)
+                if confirmed:
                     meta.update(saved=True, status="已保存 · 答复未收全")
-                    record(answer=confirmation(status["result"]))
+                    record(answer=confirmed + "\n执行中断，请核对剩余要求。")
                     return
             record(answer="模型请求失败，请稍后再试。")

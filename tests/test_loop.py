@@ -77,3 +77,24 @@ def test_budget(run, monkeypatch):
 def test_timeout_after_commit(run):
     answer = run("创建甲乙", call("create_person", name="甲"), TimeoutError("private"))
     assert "已创建甲" in answer and "核对失败" in answer and "private" not in answer
+
+
+def test_retry_failed_write_after_missing_person_created(run):
+    meeting = call("save_schedule", title="讨论", start="2027-01-01T12:00", names=["小林"])
+    answer = run("安排小林参加讨论，如果名单里没有小林就新建", meeting,
+                 call("create_person", name="小林"), meeting, AIMessage(content="核对完毕"))
+    assert "已创建小林" in answer and "已创建「讨论」" in answer
+    assert search_schedule.invoke({})[0]["people"] == [{"name": "小林", "id": 1}]
+
+
+def test_mixed_proposal_requires_fresh_decision(run):
+    create = call("create_person", name="小林")
+    query = call("list_people")
+    both = AIMessage(content="", tool_calls=create.tool_calls + query.tool_calls)
+    answer = run("创建小林再查名单", both, query, AIMessage(content="共 1 人"))
+    assert "已创建小林" in answer and "共 1 人" in answer
+
+
+def test_failed_write_cannot_be_called_done(run):
+    answer = run("安排讨论", call("save_schedule", title="讨论"), AIMessage(content="核对完毕"))
+    assert "开始时间" in answer and "已创建" not in answer
