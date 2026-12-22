@@ -6,7 +6,7 @@ from langchain_core.tools import tool
 
 from backend import store
 
-request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
+request_id: ContextVar[str | store.Operation | None] = ContextVar("request_id", default=None)
 
 
 @tool
@@ -98,6 +98,8 @@ def history(item_id: int | None = None) -> list:
 
 
 def confirmation(result):
+    if result.get("action") == "sequence":
+        return "\n".join(confirmation(part) for part in result["results"])
     if "people" in result:
         people = result["people"]
         return f"已创建 {len(people)} 位人物\n" + "\n".join(

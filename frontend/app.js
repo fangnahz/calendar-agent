@@ -215,14 +215,14 @@ async function verify(t,stop=false) {
     await sync(s)
     if (t.running) { t.lost=false; return }
     if (outcome.state==='saved') {
-      const r=outcome.result
-      const target=r.person || r.item || r.before
-      const text=r.action==='delete'?'已删除':r.action==='merge'?'已合并':r.before?'已修改':'已创建'
-      if (!t.answer && r.people) {
-        t.answer='已创建 '+r.people.length+' 位人物\n'+r.people.map(p=>p.name+'（ID '+p.id+'）').join('\n')
-      }
-      if (!t.answer) t.answer=text+(target.name||target.title)+'（ID '+target.id+'）'
-      if (!t.received) t.warning=text+' · 答复未收全，已核实原结果。'
+      const results=outcome.result.results || [outcome.result]
+      if (!t.answer) t.answer=results.map(r=>{
+        if (r.people) return '已创建 '+r.people.length+' 位人物\n'+r.people.map(p=>p.name+'（ID '+p.id+'）').join('\n')
+        const target=r.person || r.item || r.before
+        const text=r.action==='delete'?'已删除':r.action==='merge'?'已合并':r.before?'已修改':'已创建'
+        return text+(target.name||target.title)+'（ID '+target.id+'）'
+      }).join('\n')
+      if (!t.received) t.warning='已保存 · 答复未收全，已核实原结果。请核对剩余任务。'
     } else if (!t.answer && outcome.state==='absent') {
       t.warning=outcome.reason || '已确认未写入'
       if (!t.phase) t.phase='stopped'

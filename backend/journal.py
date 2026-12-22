@@ -71,7 +71,7 @@ def check(key, stop=False):
         return {"state": "absent", "reason": row["reason"] or "未写入"}
     try:
         with store.database() as db:
-            result = store.receipt(db, key)
+            result = store.request_result(db, key)
     except (sqlite3.Error, OSError):
         return {"state": "unknown"}
     if result:

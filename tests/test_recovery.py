@@ -268,3 +268,39 @@ def test_batch_receipt_after_restart(model):
         assert receipt["result"]["people"] == client.get("/people").json() == [
             {"id": 1, "name": "甲"}, {"id": 2, "name": "乙"}
         ]
+
+
+def test_operation_receipts_are_ordered_and_idempotent(model):
+    from backend import journal
+    from backend.tools import confirmation
+
+    journal.initialize()
+    key = str(uuid4())
+    with journal.database() as db:
+        journal.register(db, key, ["session", "创建甲乙"], "writing")
+    first = store.Operation(key, 1)
+    a = store.write(first, "person", name="甲")
+    with pytest.raises(store.Invalid):
+        store.write(store.Operation(key, 2), "people", names=["丙", " "])
+    b = store.write(store.Operation(key, 3), "person", name="乙")
+    assert store.write(first, "person", name="甲") == a
+    with pytest.raises(store.Invalid):
+        store.write(first, "person", name="丙")
+    journal.initialize()
+    outcome = journal.check(key)
+    assert outcome["state"] == "saved"
+    assert outcome["result"]["results"] == [a, b]
+    assert confirmation(outcome["result"]) == "已创建甲（ID 1）\n已创建乙（ID 2）"
+    with store.database() as db:
+        assert store.people(db) == [a["person"], b["person"]]
+
+
+def test_undo_restores_only_deletions_from_sequence(model):
+    for i in (1, 2):
+        store.write(str(i), "schedule", fields={"title": str(i), "start": "2027-01-01T09:00"})
+        store.write(store.Operation("chat", i), "delete", item_id=i, fields={}, delete=True)
+    store.write(store.Operation("chat", 3), "person", name="甲")
+    result = store.write("undo", "restore_items", deletion="chat")
+    assert [r["id"] for r in result["restored"]] == [1, 2]
+    with pytest.raises(store.Invalid):
+        store.write("again", "restore_items", deletion="chat")

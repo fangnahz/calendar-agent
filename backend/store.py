@@ -2,10 +2,21 @@
 import json
 import sqlite3
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
 DB = Path("data/calendar.sqlite3")
+
+
+@dataclass(frozen=True)
+class Operation:
+    request: str
+    step: int
+
+    @property
+    def key(self):
+        return f"{self.request}:{self.step}"
 
 
 class Invalid(ValueError):
@@ -42,6 +53,9 @@ def database(*, write=False):
             db.execute("""CREATE TABLE IF NOT EXISTS receipt(
                 request TEXT PRIMARY KEY, action TEXT NOT NULL, result TEXT NOT NULL,
                 saved TEXT DEFAULT (datetime('now','localtime')))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS operation(
+                parent TEXT NOT NULL, step INTEGER NOT NULL, payload TEXT NOT NULL,
+                key TEXT UNIQUE NOT NULL REFERENCES receipt(request), PRIMARY KEY(parent,step))""")
         yield db
 
 
@@ -204,11 +218,24 @@ def receipt(db, request):
     return None
 
 
+def request_result(db, request):
+    # 表单和旧版本对话仍使用原请求 ID。
+    if has_table(db, "operation"):
+        results = [json.loads(row["result"]) for row in db.execute(
+            """SELECT result FROM operation JOIN receipt ON receipt.request=operation.key
+               WHERE parent=? ORDER BY step""", (request,))]
+        if results:
+            return results[0] if len(results) == 1 else {"action": "sequence", "results": results}
+    return receipt(db, request)
+
+
 def restore_items(db, deletion):
     # 一次删除仅允许撤销一次，避免旧回执覆盖后来重新删除的日程。
-    saved = receipt(db, deletion) or {}
+    saved = request_result(db, deletion) or {}
     rows = saved.get("deleted")
-    if saved.get("before") and saved.get("item") is None:
+    if saved.get("action") == "sequence":
+        rows = [part["before"] for part in saved["results"] if part["action"] == "delete"]
+    elif saved.get("before") and saved.get("item") is None:
         rows = [saved["before"]]
     db.execute("CREATE TABLE IF NOT EXISTS restored(deletion TEXT PRIMARY KEY)")
     if not rows or not db.execute("INSERT OR IGNORE INTO restored VALUES (?)", (deletion,)).rowcount:
@@ -225,6 +252,13 @@ def restore_items(db, deletion):
 def write(request, action, **args):
     with database(write=True) as db:
         assert db is not None
+        op = request if isinstance(request, Operation) else None
+        if op:
+            request = op.key
+            payload = json.dumps([action, args], ensure_ascii=False, sort_keys=True)
+            previous_op = db.execute("SELECT payload FROM operation WHERE key=?", (request,)).fetchone()
+            if previous_op and previous_op["payload"] != payload:
+                raise Invalid("操作编号与已保存的内容不一致，请核对记录。")
         if request and (saved := receipt(db, request)):
             return saved
         if action == "person":
@@ -253,4 +287,7 @@ def write(request, action, **args):
         if request:
             db.execute("INSERT INTO receipt(request,action,result) VALUES (?,?,?)",
                        (request, action, json.dumps(result, ensure_ascii=False)))
+            if op:
+                db.execute("INSERT INTO operation(parent,step,payload,key) VALUES (?,?,?,?)",
+                           (op.request, op.step, payload, request))
         return result
