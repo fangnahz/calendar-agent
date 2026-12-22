@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calendar Agent · 日程智能体项目导览</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#122544;--blue:#204edc;--muted:#485e79;--line:#cbd4e1;--mint:#abecda}
+body{margin:0;color:var(--ink);background:#f8f9f6;font:clamp(16px,min(1.65vw,2.85vh),32px)/1.55 system-ui,"PingFang SC",sans-serif}
+body,main{min-height:100svh}main{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;width:min(87%,78em);margin:auto}
+header,footer,nav{display:flex;align-items:center;gap:.8em}
+header,footer{height:4.8em;font-size:.78em}header{border-bottom:1px solid var(--line);letter-spacing:.06em}
+header b{display:flex;gap:.6em;align-items:center}
+header b:before{content:"";width:1.12em;height:1em;border:2px solid var(--blue);border-top-width:.42em;border-radius:3px;background:linear-gradient(135deg,transparent 50%,var(--mint) 50%)}
+#chapter{margin-left:auto;color:var(--blue);font-weight:650}
+footer{border-top:1px solid var(--line);position:relative}
+#bar{position:absolute;top:-2px;height:3px;background:var(--blue)}
+button,a{font:inherit;color:inherit;border:1px solid var(--line);border-radius:.42em;background:transparent;padding:.38em .86em;text-decoration:none;cursor:pointer}
+button:hover:enabled,a:hover,[aria-pressed=true]{background:var(--blue);color:white;border-color:var(--blue)}
+button:disabled{opacity:.35;cursor:default}
+output{margin-left:auto;font-variant-numeric:tabular-nums}
+section{min-width:0;display:none;align-self:center;padding:1.1em 0}
+section.on{display:block}
+h1,h2,h3,p{margin:0}
+h1,h2{line-height:1.2;letter-spacing:-.035em}
+h1,h2{font-size:2.04em;margin:.28em 0 .7em}
+h3{font-size:1.32em;margin-bottom:.55em}
+small,code{font:600 .78em/1.4 ui-monospace,monospace;color:var(--blue)}
+small{letter-spacing:.1em}
+p{color:var(--muted);max-width:42em}
+em{font-style:normal;color:var(--blue)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:2em;align-items:center}
+.rows{margin:1em 0}
+.rows>div{display:grid;grid-template-columns:28% 1fr;gap:.8em;align-items:baseline;padding:.72em 0;border-top:1px solid var(--line)}
+section:first-of-type .rows>div{padding:.48em 0}
+.rows b{color:var(--blue)}
+.rows p{font-size:.94em}
+.note{border-left:4px solid var(--blue);padding-left:.78em;font-weight:550;margin-top:1em}
+.cover{background:var(--ink);color:white;padding:1.6em 1.35em;border-radius:.7em}
+.cover small{color:var(--mint)}
+.axis{display:grid;grid-template-columns:repeat(6,1fr);font:500 .72em monospace;margin:2em 0 .5em}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(3,3.2em);gap:.45em 0;background:repeating-linear-gradient(90deg,#8299c344 0 1px,transparent 1px calc(100% / 6))}
+.grid div{border-radius:.3em;display:grid;place-items:center;font-size:.85em;font-weight:650}
+.event{background:var(--blue);color:white;grid-column:2/4}
+.idea{border:2px dashed #91adff;color:#c3d4ff;grid-column:3/5;grid-row:2}
+.interview{grid-column:4/6;grid-row:3;background:var(--mint);color:var(--ink)}
+svg{display:block;width:100%;max-height:43vh;font-size:22px;fill:var(--ink);text-anchor:middle}
+path{fill:none;stroke:#536985;stroke-width:2;marker-end:url(#end)}
+svg rect{fill:#e4ebfb;rx:10}
+svg .hot{fill:var(--blue)}
+svg .green{fill:var(--mint)}
+svg .label{font-size:18px;fill:var(--muted)}
+nav{flex-wrap:wrap;font-size:.87em}
+#case .cover{padding:1.25em}
+#case .grid{grid-template-rows:repeat(2,3em)}
+#case .interview{grid-row:2}
+#case .event{grid-row:1}
+#case h3{margin-top:.65em}
+#case .split{min-height:13em}
+#case p+p{margin-top:.6em}
+dialog{background:#f8f9f6;color:var(--ink);width:min(90vw,40em);border:0;border-radius:.6em;padding:1em;max-height:82vh}
+dialog::backdrop{background:#12254499}
+dialog button{display:block;width:100%;text-align:left;border:none;font-size:.85em}
+dialog button:first-child{width:auto;margin-left:auto}
+@media(max-width:800px) and (orientation:portrait){
+main{width:90%}.split,.rows>div{grid-template-columns:1fr;gap:.5em}h1,h2{font-size:1.65em}header,footer{gap:.4em}footer{position:sticky;bottom:0;background:#f8f9f6}small{font-size:.74em}
+.diagram{overflow:auto}svg{min-width:760px;max-height:none}#case .cover{margin:1em 0}.cover{padding:1em}header b{font-size:.9em}
+}
+@media print{section,section.on{display:block;break-after:page}header,footer,dialog{display:none}main{display:block}body{print-color-adjust:exact}}
+.network rect{fill:white;stroke:#93a4bb;stroke-width:1.5}
+.network .core rect,.network .selected rect{fill:var(--blue);stroke:var(--blue)}
+.network .core text,.network .selected text{fill:white}
+.network .selected path{stroke:var(--blue);stroke-width:4}
+.network .selected path+text{fill:var(--blue);font-weight:600}
+.network .faded{opacity:.26}
+#map{margin-top:.55em}
+#map svg{max-height:36vh}
+#answer{margin-top:.45em;min-height:3.1em}
+#case .cover{margin-bottom:.65em}
+.record{background:white;border:1px solid var(--line);border-top:4px solid var(--blue);border-radius:.35em;padding:1.2em}
+.record h3{margin:.4em 0}
+.choices{display:grid;gap:.6em}
+.choices button{text-align:left;padding:.8em}
+.aside{margin-top:1.1em;font-size:.88em}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:.94em;margin:1.4em 0}
+td,th{padding:.72em .6em;border-bottom:1px solid var(--line)}
+th{color:var(--blue);white-space:nowrap}
+thead{background:#e7edfb}
+.ruler{display:flex;align-items:center;gap:.6em;margin:.8em 0;font-size:.9em;flex-wrap:wrap}
+.ruler b{background:#e0e9ff;border-left:4px solid var(--blue);flex:2;text-align:center;padding:.4em}
+.ruler b:last-of-type{flex:1}
+mark{color:inherit;background:#d8e5ff;padding:.1em}
+dl{display:grid;grid-template-columns:auto 1fr;gap:.58em 1em;font-size:.92em;margin-bottom:0}
+dt{color:var(--blue)}dd{margin:0}
+#historySteps{gap:.35em;flex-wrap:nowrap}
+#historySteps button{padding:.6em .2em;flex:1;font-size:.93em}
+#historyResult{margin:1em 0;min-height:3.1em}
+#case .split{min-height:12em}
+#case .note{margin-top:0;font-size:.92em}
+@media(max-width:800px) and (orientation:portrait){
+svg.people,svg.tree{min-width:0}
+table{font-size:.83em}th{white-space:normal}
+td,th{padding:.5em .2em}
+.diagram{min-width:0}
+.ruler{font-size:.72em}
+}
+.metrics{grid-template-columns:6em 1fr;font-size:.9em}
+.metrics dt{font-weight:650}
+section[data-c$="智能体评测"] .split{align-items:start}
+section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
+#tools table{margin:.6em 0;font-size:.9em}
+#tools th,#tools td{padding:.12em .7em;line-height:1.3}
+#tools tbody th{vertical-align:top;text-align:left}
+#tools code{font-size:.94em;color:var(--ink)}
+#framework .split{align-items:start}
+#framework p+p{margin-top:.7em}
+@media(max-width:600px){#tools table{font-size:.82em}#tools th,#tools td{padding:.45em .15em}#tools code{overflow-wrap:anywhere}}
+</style>
+<svg width="0" height="0" style="position:absolute;width:0;min-width:0" aria-hidden="true"><defs><marker id="end" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><polygon points="0 0 8 4 0 8" fill="#536985"/></marker></defs></svg>
+<main>
+<header><b>CALENDAR AGENT</b><span id="chapter"></span></header>
+<section data-c="产品定位">
+<small>01　/　产品目标</small>
+<h1>日程智能体</h1>
+<p>你只需告诉助理有哪些新安排。它会帮你记录日程、提醒你避开冲突，也会给出建议。关于自己的日程，你有什么问题都可以问它。</p>
+<div class="rows">
+<div><b>查询统计</b><p>「上周谁和我一起开会的次数最多？」<br>按日程记录，你和老王一起开了 5 场会，其中 3 场是项目评审。</p></div>
+<div><b>提醒冲突</b><p>「把明天的评审推迟一小时。」<br>已改到下午四点。提醒你一下，评审要开到五点，和四点半的面试重叠了半小时。</p></div>
+<div><b>给出建议</b><p>「这周我想找两个小时专心写方案，安排在什么时候好？」<br>建议周三上午九点到十一点。整个上午都空着，写完还有时间修改。</p></div>
+</div>
+<div class="note">要答好这些问题，助理需要记住哪些信息？这些信息之间又有什么联系？</div>
+</section>
+<section data-c="知识图谱">
+<small>02　/　日程领域本体</small>
+<h2>CalendarItem 记录事实，Action 串起历史</h2>
+<div class="diagram" id="ontology">
+<svg class="network" viewBox="0 0 1160 300" role="img" aria-label="会话包含任务，任务组织动作。动作查询或改变日程，日程与人物通过参与关系相连。">
+<g data-key="session"><rect x="4" y="20" width="198" height="96"/><text x="103" y="60">Session · 会话</text><text class="label" x="103" y="92">消息与上下文</text></g>
+<g data-key="task"><rect x="4" y="188" width="198" height="96"/><text x="103" y="228">Operation · 任务</text><text class="label" x="103" y="260">用户目标</text></g>
+<g data-key="action" class="core"><rect x="320" y="126" width="240" height="158"/><text x="440" y="165">Action · 动作</text><text x="440" y="201">对象与参数</text><text x="440" y="233">Outputs · 返回结果</text><text x="440" y="264">Mutations · 实际变化</text></g>
+<g data-key="item" class="core"><rect x="707" y="126" width="244" height="158"/><text x="829" y="165">CalendarItem · 日程</text><text x="829" y="201">名称与地点</text><text x="829" y="233">开始与结束时间</text><text x="829" y="264">Busy · 忙闲占用</text></g>
+<g data-key="person"><rect x="964" y="12" width="192" height="92"/><text x="1060" y="48">Person · 人物</text><text class="label" x="1060" y="80">姓名与别名</text></g>
+<g data-key="contains"><path d="M103 116V184"/><text class="label" x="140" y="158">包含</text></g>
+<g data-key="organize"><path d="M202 236H316"/><text class="label" x="261" y="222">组织</text></g>
+<g data-key="affect"><path d="M560 212H703"/><text class="label" x="634" y="196">查询或修改</text></g>
+<g data-key="attend"><path d="M1060 104V211H955"/><text class="label" x="1100" y="167">参与</text></g>
+<g data-key="identity"><path d="M440 126V58H960"/><text class="label" x="700" y="42">查找、创建或合并人物</text></g>
+</svg></div>
+<div class="note">一次 Action 可以包含多次工具调用，例如先查日程，再查人物。手动改期无需模型调用工具，也会留下回执。</div>
+</section>
+<section data-c="知识图谱">
+<small>02　/　CalendarItem</small>
+<h2>安排可以反复调整，日程始终是同一条</h2>
+<div class="split">
+<div><nav class="choices" id="edits" aria-label="依次补充日程"><button>①　周五三点到四点写周报。</button><button>②　地点放在三楼自习室。</button><button>③　改到四点，时长不变。</button></nav></div>
+<div class="record" aria-live="polite"><code>CalendarItem　#42</code><h3>写周报</h3><p id="slot"></p><p id="place"></p></div>
+</div>
+<div class="note">用稳定 ID 标识事项。时间、地点、参与人都可以单独调整，改期后仍能沿同一 ID 追溯历史。</div>
+<p class="aside">领域设计允许逐步补充属性。当前版本创建日程需要开始时间，尚未支持无时间待办、周期规则和定时提醒。</p>
+</section>
+<section data-c="知识图谱">
+<small>02　/　Person 与参与关系</small>
+<h2>上周谁和我一起开会的次数最多？</h2>
+<div class="split">
+<div class="diagram"><svg class="people" viewBox="0 0 540 318" role="img" aria-label="我参加六场会议，老王参加其中五场，小李三场，小张一场">
+<g fill="none" stroke="#a8b6c9" stroke-width="2"><polyline points="75,160 135,30 260,30"/><polyline points="75,160 135,82 260,82"/><polyline points="75,160 135,134 260,134"/><polyline points="75,160 135,186 260,186"/><polyline points="75,160 135,238 260,238"/><polyline points="75,160 135,290 260,290"/>
+<polyline points="300,82 455,169 300,186"/><polyline points="300,290 455,169"/><polyline points="300,238 455,274"/></g>
+<g stroke="#204edc" stroke-width="2.5" fill="none"><polyline points="300,30 455,52 300,82"/><polyline points="300,134 455,52 300,186"/><polyline points="300,238 455,52"/></g>
+<circle cx="54" cy="160" r="36" fill="#122544"/><text x="54" y="168" fill="white">我</text>
+<g id="meetings"></g>
+<rect class="hot" x="422" y="28" width="116" height="48"/><text fill="white" x="480" y="60">老王 · 5</text>
+<rect x="422" y="145" width="116" height="48"/><text x="480" y="177">小李 · 3</text>
+<rect x="422" y="250" width="116" height="48"/><text x="480" y="282">小张 · 1</text>
+</svg></div>
+<div><h3>老王，<em>5 场</em>。其中 3 场是项目评审。</h3><p>先筛出上周我参加的会议，再按其他参与人的 ID 统计共同参会场次。</p><p class="aside">「王总」和「老王」可以指向同一人。两位同名的王伟也可以分别统计。</p></div>
+</div>
+<div class="note">合并人物后，旧 ID 仍指向保留的人物。合并回执记录两个来源 ID 和合并结果，原有回执保持不变。</div>
+</section>
+<section data-c="知识图谱">
+<small>02　/　时间与忙闲</small>
+<h2>参加一场活动，就一定没空吗？</h2>
+<div class="split">
+<table><thead><tr><th>本人状态</th><th>占用时间</th><th>不占用时间</th></tr></thead>
+<tbody><tr><th>参加</th><td>项目评审</td><td>可随时离开的线上讲座</td></tr>
+<tr><th>不参加</th><td>替家人预留接送时间</td><td>代记同事的会议</td></tr></tbody></table>
+<div><h3>参与关系与时间占用独立</h3><p>问「我参加哪些会」时查 <code>attending</code>。问「我几点有空」时查 <code>busy</code>，即使本人不参会，也可能需要保留时间。</p></div>
+</div>
+<div class="ruler"><span>23:30</span><b>值班</b><span>次日 00:30</span><b>交接会</b><span>01:00</span></div>
+<p>跨午夜按完整日期时间计算。区间左闭右开，00:30 结束的值班和同一刻开始的交接会可以首尾相接。</p>
+</section>
+<section data-c="知识图谱">
+<small>02　/　Reference · 自然语言引用</small>
+<h2>同样找到两个候选，什么时候需要追问？</h2>
+<p>「把<mark>三点的会</mark>改到<em>五点</em>。」三点用来定位已有日程，五点是要写入的新值。</p>
+<table><thead><tr><th>用户怎么说</th><th>工具找到什么</th><th>模型如何判断</th></tr></thead>
+<tbody><tr><td>把和老王的会推迟一小时</td><td>两场会议</td><td>目标仍有歧义，追问是哪场</td></tr>
+<tr><td>找一小时写周报，越早越好</td><td>两个空档</td><td>用户授权选时间，选较早的</td></tr>
+<tr><td>取消明天下午所有的会议</td><td>两场会议</td><td>范围明确，两场都是目标</td></tr></tbody></table>
+<div class="note">提到的人或时间可能只是查找线索。程序返回候选，模型结合上下文判断用户委托的范围。</div>
+</section>
+<section data-c="知识图谱">
+<small>02　/　Action · 领域动作</small>
+<h2>为什么要把改期本身记录下来？</h2>
+<div class="split">
+<div><h3>同样从三点改到四点</h3><p>「往后推一小时」给出相对偏移。<br>「改到下午四点」给出目标时刻。</p>
+<p class="aside">只看修改前后的时间，无法还原用户当时的要求。保留原话和执行记录，才能把用户的表达与实际操作对照起来。</p></div>
+<div class="record"><code>Action　/　改期</code>
+<dl><dt>Inputs</dt><dd>项目评审 #17</dd><dt>Parameters</dt><dd>推迟一小时</dd><dt>Outputs</dt><dd>16:00–17:00 的评审</dd><dt>Mutations</dt><dd>开始、结束各推迟一小时</dd></dl></div>
+</div>
+<div class="note">周历手动改期和助手代办都会留下回执。回执记录发起人、来源、保存时间和执行结果，可以区分谁发起、通过什么途径修改。</div>
+</section>
+<section data-c="知识图谱">
+<small>02　/　Outputs 与 Mutations</small>
+<h2>查过、算过和改过，分别留下什么？</h2>
+<table><thead><tr><th>Action · 动作</th><th>Outputs · 得到的结果</th><th>Mutations · 实际变化</th></tr></thead>
+<tbody><tr><td>查明天下午的会</td><td>15:00 评审，16:30 面试</td><td>无</td></tr>
+<tr><td>推演评审推迟一小时</td><td>预计与面试重叠 30 分钟</td><td>无</td></tr>
+<tr><td>把评审推迟半小时</td><td>评审改到 15:30–16:30</td><td><em>开始　15:00 → 15:30<br>结束　16:00 → 16:30</em></td></tr></tbody></table>
+<h3>3 个动作，1 次改期，2 个字段发生变化。</h3>
+<p>查询和推演可以独立完成用户任务。统计改期次数时，只数实际改变时间的改期动作。</p>
+</section>
+<section data-c="知识图谱">
+<small>02　/　Action History · 设计取舍</small>
+<h2>保留每次操作，撤销也有自己的记录</h2>
+<div class="split">
+<div><h3>版本树</h3><div class="diagram"><svg class="tree" viewBox="0 0 500 190" role="img" aria-label="15点改到16点，从16点分出17点和14点两个版本">
+<path d="M110 95H187"/><path d="M298 95L382 38"/><path d="M298 95L382 153"/>
+<rect x="4" y="68" width="106" height="54"/><text x="57" y="103">15:00</text><rect x="191" y="68" width="107" height="54"/><text x="245" y="103">16:00</text>
+<rect x="386" y="11" width="110" height="54"/><text x="441" y="46">17:00</text><rect x="386" y="126" width="110" height="54"/><text x="441" y="161">14:00</text></svg></div>
+<p>适合保留多个编辑分支，但需要维护当前版本和分支切换规则。</p></div>
+<div><h3>按执行顺序追加动作</h3>
+<nav id="historySteps" aria-label="查看历史动作"></nav><div id="historyResult" class="note" aria-live="polite"></div>
+<p>同样是四点，A2 来自推迟，A4 来自撤销。历史保留两次操作及其先后顺序。</p></div>
+</div>
+<p class="aside">图中用撤销改期解释补偿机制。当前产品保存写入回执和前后快照，支持恢复已删除的日程，尚未提供任意改期撤销。</p>
+</section>
+<section data-c="知识图谱" id="case">
+<small>02　/　Session 与 Operation</small>
+<h2>一次会话，三轮对话，一个改期任务</h2>
+<nav id="steps" aria-label="改期步骤"><button>01　消歧</button><button>02　推演</button><button>03　改期</button></nav>
+<div class="split"><div aria-live="polite"><h3 id="ask"></h3><p id="out"></p><p id="change"></p></div>
+<div class="cover"><small id="mode"></small>
+<div class="axis"><span>15:00</span><span>15:30</span><span>16:00</span><span>16:30</span><span>17:00</span><span>17:30</span></div>
+<div class="grid"><div class="event" id="meeting">项目评审</div><div class="interview">产品面试</div></div></div></div>
+<div class="note" id="taskStep"></div>
+</section>
+<section data-c="知识图谱">
+<small>02　/　检索路径</small>
+<h2>问题变了，需要的证据也会变</h2>
+<nav id="routes" aria-label="切换问题"><button>谁和我开会最多？</button><button>我什么时候有空？</button><button>评审改过几次？</button><button>为什么放弃四点？</button></nav>
+<div class="diagram" id="map"></div>
+<div class="note" id="answer" aria-live="polite"></div>
+</section>
+<section data-c="Agent Loop">
+<small>03　/　Agent Loop</small>
+<h2>模型根据每次工具返回的结果，决定下一步</h2>
+<div class="diagram"><svg viewBox="0 0 1160 314" role="img" aria-label="用户输入与上下文进入模型。模型可以直接答复或追问，也可以调用工具。工具结果返回模型，可重复多轮。">
+<rect x="6" y="23" width="260" height="86"/><text x="136" y="74">用户输入与上下文</text>
+<rect class="hot" x="425" y="23" width="250" height="86"/><text x="550" y="59" fill="white">模型决策</text><text x="550" y="88" fill="white" font-size="18">Model</text>
+<rect x="894" y="23" width="260" height="86"/><text x="1024" y="59">答复或追问</text><text class="label" x="1024" y="88">结束本轮</text>
+<rect x="425" y="215" width="250" height="86"/><text x="550" y="251">工具执行</text><text class="label" x="550" y="280">Tools</text>
+<path d="M266 66H421"/><path d="M675 66H890"/>
+<text x="784" y="49" class="label">无需再调用工具</text>
+<path d="M480 109V211"/><path d="M620 215V113"/>
+<text x="405" y="169">调用工具</text><text x="728" y="169">返回执行结果</text>
+</svg></div>
+<div class="note">例如「把和老王的会推迟半小时」。模型先查日程。若有两场无法区分，就追问用户。若目标唯一，就继续调用改期工具，再根据回执答复。</div>
+</section>
+<section data-c="Agent Loop">
+<small>03　/　工具设计</small>
+<h2>日程智能体可以调用哪些工具？</h2>
+<div id="tools">
+<table>
+<thead><tr><th scope="col">能力</th><th scope="col">工具</th><th scope="col">职责</th></tr></thead>
+<tbody>
+<tr><th scope="rowgroup" rowspan="3">信息获取</th><td><code>list_people</code></td><td>查询人物 ID、姓名和别名</td></tr>
+<tr><td><code>search_schedule</code></td><td>按时段、ID、参与或忙闲状态筛选日程</td></tr>
+<tr><td><code>history</code></td><td>查询已提交的操作和修改前的状态</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="2">计算与比较</th><td><code>availability</code></td><td>计算连续空档和忙碌总时长</td></tr>
+<tr><td><code>compare_schedule</code></td><td>对比已有日程，提供时间图数据</td></tr>
+</tbody>
+<tbody>
+<tr><th scope="rowgroup" rowspan="5">状态变更</th><td><code>create_person</code></td><td>创建一位联系人</td></tr>
+<tr><td><code>create_people</code></td><td>批量创建联系人</td></tr>
+<tr><td><code>merge_people</code></td><td>合并两个人物，迁移别名和参与关系</td></tr>
+<tr><td><code>save_schedule</code></td><td>创建或修改日程，支持仅在空闲时保存</td></tr>
+<tr><td><code>delete_schedule</code></td><td>按 ID 删除一条日程</td></tr>
+</tbody>
+</table>
+</div>
+<div class="note">模型根据用户目标组合这 10 个工具。例如，统计共同参会次数可以复用日程检索和人物查询。</div>
+</section>
+<section data-c="Agent Loop">
+<small>03　/　决策与约束</small>
+<h2>模型选择行动，程序核实事实</h2>
+<p>「明天下午找个空档，和老王开一个半小时的评审，尽量早点。」</p>
+<div class="rows">
+<div><b>确定参与人</b><p><code>list_people</code>　模型结合姓名和别名判断。若有两位老王，先问清楚。</p></div>
+<div><b>选择时间</b><p><code>availability</code>　程序计算整段下午的空档，模型筛选能容纳 90 分钟的最早时段。</p></div>
+<div><b>执行并核对</b><p><code>save_schedule</code>　程序校验参数并保存。模型根据实际结果判断还有哪些要求未完成。</p></div>
+</div>
+<div class="note">工具按领域能力拆分。同样的工具可以组合起来回答咨询、比较方案或执行委托。</div>
+</section>
+<section data-c="Agent Loop">
+<small>03　/　冲突策略</small>
+<h2>同样重叠半小时，三种处理方式</h2>
+<p>评审原定 15:00–16:00，面试占用 16:30–17:30。下面三种说法从相同初始状态出发。</p>
+<div class="rows">
+<div><b>「如果改到四点呢？」</b><p>查目标和相关时段，说明 16:30–17:00 的重叠。原安排保持不变。</p></div>
+<div><b>「改到四点。」</b><p>核实目标后保存，两场会议都保留。甘特图标出真实重叠的半小时。</p></div>
+<div><b>「有冲突就别改。」</b><p>模型传入 <code>only_if_free=true</code>，数据库在写入事务内复查冲突，本次改期被拒绝。</p></div>
+</div>
+<p>时间区间采用左闭右开。若改到 15:30，评审结束时面试刚好开始，两场可以首尾相接。</p>
+</section>
+<section data-c="技术选型" id="framework">
+<small>04　/　框架选型</small>
+<h2>为什么选择 LangChain 和 LangGraph？</h2>
+<div class="split">
+<div><h3>项目用到了什么？</h3>
+<p><em>LangChain</em> 适配模型接口，统一消息格式。用 <code>@tool</code> 声明工具和参数约束，通过 <code>bind_tools</code> 交给模型选择。</p>
+<p><em>LangGraph</em> 在模型和工具节点之间传递消息，按需继续调用工具，并将执行事件交给后端转发。</p>
+<p><em>应用代码</em> 负责目标核实、重复操作拦截和写入回执核对。需要追踪调用链时可开启 LangSmith。</p></div>
+<div><h3>团队能复用什么？</h3>
+<p><em>共同语言</em>　用消息、工具、状态和节点描述不同项目，方便同事一起定位问题。</p>
+<p><em>学习路径</em>　新成员可以对照框架文档和项目示例，读懂一次工具调用的完整过程。</p>
+<p><em>工程经验</em>　工具定义规范、异常处理和追踪方法可以跨项目复用，逐步形成团队实践。</p></div>
+</div>
+<div class="note">两节点循环也能手写。AI 编程工具降低了实现成本，团队仍要长期阅读、维护和交接代码。</div>
+</section>
+<section data-c="技术选型">
+<small>04　/　系统架构</small>
+<h2>从用户输入到日程保存，系统如何分工？</h2>
+<div class="diagram"><svg viewBox="0 0 1160 318" role="img" aria-label="网页通过 FastAPI 发送请求并通过 SSE 接收进度。对话进入智能体，智能体调用模型和领域工具。手动编辑和工具共享业务库，会话另行保存。">
+<rect x="4" y="25" width="190" height="92"/><text x="99" y="63">网页工作空间</text><text class="label" x="99" y="94">对话与周历</text>
+<rect x="305" y="25" width="180" height="92"/><text x="395" y="63">FastAPI</text><text class="label" x="395" y="94">请求与事件流</text>
+<rect class="hot" x="610" y="25" width="210" height="92"/><g fill="white"><text x="715" y="63">Agent Loop</text><text x="715" y="94" font-size="18">LangGraph</text></g>
+<rect x="950" y="25" width="206" height="92"/><text x="1053" y="63">模型服务</text><text class="label" x="1053" y="94">工具选择与答复</text>
+<rect x="4" y="210" width="250" height="92"/><text x="129" y="247">SQLite · 会话库</text><text class="label" x="129" y="278">消息、步骤、请求状态</text>
+<rect x="610" y="210" width="210" height="92"/><text x="715" y="247">领域操作</text><text class="label" x="715" y="278">身份校验与日程读写</text>
+<rect x="911" y="210" width="245" height="92"/><text x="1033" y="247">SQLite · 业务库</text><text class="label" x="1033" y="278">日程、人物、写入回执</text>
+<path d="M194 51H301"/><path d="M305 99H198"/>
+<path d="M485 51H606"/><path d="M610 99H489"/>
+<path d="M820 51H946"/><path d="M950 99H824"/>
+<path d="M350 117V166H129V206"/><path d="M440 117V256H606"/>
+<path d="M684 117V206"/><path d="M746 210V121"/>
+<path d="M820 235H907"/><path d="M911 275H824"/>
+<g class="label"><text x="250" y="39">HTTP</text><text x="250" y="87">SSE</text><text x="548" y="39">对话</text><text x="548" y="87">进度</text><text x="885" y="39">上下文</text><text x="885" y="87">决策</text><text x="238" y="153">记录会话</text><text x="525" y="243">手动编辑</text><text x="631" y="171">调用工具</text><text x="804" y="171">返回结果</text></g>
+</svg></div>
+<div class="note">对话改期和周历编辑共用同一套日程读写逻辑。业务变更和回执在同一事务中提交，连接中断后仍能按请求核对结果。</div>
+</section>
+<section data-c="总结">
+<small>05　/　功能总结</small>
+<h2>日程助理能做什么？</h2>
+<div class="rows">
+<div><b>自主推理与多轮对话</b><p>模型决定查询、追问或继续执行。用户可展开每轮执行记录，核对助手调用了哪些工具。</p></div>
+<div><b>目标匹配与检索</b><p>程序提供结构化候选，模型结合上下文消歧。人物别名、稳定 ID 和操作历史支持进一步追问。</p></div>
+<div><b>时间冲突处理</b><p>程序计算交集，模型理解用户条件。用户可以先推演、再决定，也可以直接保存并查看冲突图。</p></div>
+<div><b>网页交互与异常恢复</b><p>对话与周历共享数据。用户可以直接修正日程，连接中断后还能核对写入结果。</p></div>
+</div>
+</section>
+<section data-c="扩展设想 · 智能体评测">
+<small>06　/　评测设计　·　待实现</small>
+<h2>如何评价日程智能体的表现？</h2>
+<div class="split">
+<div><h3>为什么难评？</h3>
+<p><em>路径不唯一。</em> 一次查整周或逐日查询，都可能找到合适的空档。</p>
+<p><em>答案不唯一。</em> 只要满足用户约束，多个时段都可能是正确答案。</p>
+<p><em>回复和执行可能不一致。</em> 助手说「还没改」，数据库可能已经发生了变化。</p>
+<p><em>同一任务的表现会波动。</em> 一次成功很难说明下次也能做对。</p>
+</div>
+<div><h3>从哪些维度看？</h3>
+<dl class="metrics">
+<dt>任务完成</dt><dd>最终状态满足用户目标吗？</dd>
+<dt>工具调用</dt><dd>工具、目标和参数选对了吗？</dd>
+<dt>执行过程</dt><dd>证据充分吗？有没有遗漏或重复？</dd>
+<dt>回复质量</dt><dd>事实有依据吗？表达是否得体？</dd>
+<dt>安全与稳定</dt><dd>有越权写入吗？多次执行结果如何？</dd>
+<dt>执行效率</dt><dd>用了几轮、多少时间和费用？</dd>
+</dl></div>
+</div>
+</section>
+<section data-c="扩展设想 · 智能体评测">
+<small>06　/　自动化评测　·　待实现</small>
+<h2>同一项委托，分别核对过程、结果和回复</h2>
+<p>「评审推迟一小时会撞期吗？如果会，帮我找个别的时间。先别改日程。」</p>
+<div class="diagram"><svg viewBox="0 0 1160 244" role="img" aria-label="为每次试验重置日历和时间，用脚本或模拟用户驱动智能体，采集执行轨迹、业务状态和回复，分别评分并进行人工校准。">
+<rect x="2" y="74" width="210" height="96"/><text x="107" y="112">重置测试场景</text><text class="label" x="107" y="145">时钟、日程、目标</text>
+<rect class="hot" x="268" y="74" width="221" height="96"/><g fill="white"><text x="379" y="112">运行被测智能体</text><text x="379" y="145" font-size="18">脚本或模拟用户</text></g>
+<rect x="570" y="5" width="211" height="58"/><text x="676" y="42">执行轨迹</text>
+<rect x="570" y="93" width="211" height="58"/><text x="676" y="130">业务状态与回执</text>
+<rect x="570" y="181" width="211" height="58"/><text x="676" y="218">最终回复</text>
+<path d="M212 122H264"/><path d="M489 122H566"/><path d="M529 122V34H566"/><path d="M529 122V210H566"/>
+<path d="M781 34H837"/><path d="M781 122H837"/><path d="M781 210H837"/>
+<g text-anchor="start"><text x="854" y="42">查全了候选时段吗？</text><text x="854" y="130">有没有擅自改动日程？</text><text x="854" y="218">建议的时间确实可用吗？</text></g>
+</svg></div>
+<p>用程序核对写入记录和时间约束，用模型辅助评价解释和语气，再用人工样本校准评分。</p>
+<div class="note">先用固定脚本做小规模回归。对话分支增多后再引入模拟用户。每个场景重复运行，比较各版本的成功率和误写入率。</div>
+</section>
+<section data-c="扩展设想 · 多用户协作">
+<small>07　/　多用户日历　·　待实现</small>
+<h2>从个人日历到多人协作，谁能看，谁能改？</h2>
+<p>「下周帮我和老王找一个共同空档。只让他看到我什么时候有空。」</p>
+<div class="rows">
+<div><b>账号与鉴权</b><p>区分登录账号、日历所有者和联系人。每次读取或写入时，都要核对当前账号对目标日历的权限。</p></div>
+<div><b>共享与订阅</b><p>日历所有者可以只共享忙闲、开放详情或允许编辑。订阅者按授权接收更新，取消授权后停止同步。</p></div>
+<div><b>联合排期</b><p>在各自授权范围内计算空闲时段的交集。双方可以确认候选时间，无需透露会议标题、地点或参与人。</p></div>
+</div>
+<div class="note">共同空档只需要忙闲信息。工具在数据返回模型之前就应过滤无权查看的内容。</div>
+</section>
+<section data-c="扩展设想 · 组织与人物">
+<small>07　/　人物关系　·　待实现</small>
+<h2>从「和老王开会」到「约上项目组的负责人」</h2>
+<div class="diagram"><svg viewBox="0 0 1160 215" role="img" aria-label="星河科技下设研发部，王伟隶属研发部，向李敏汇报，同时负责项目组甲。">
+<rect x="2" y="68" width="190" height="74"/><text x="97" y="114">星河科技</text>
+<rect x="298" y="68" width="184" height="74"/><text x="390" y="114">研发部</text>
+<rect x="603" y="68" width="171" height="74" class="hot"/><text x="689" y="114" fill="white">王伟</text>
+<rect x="970" y="4" width="185" height="74"/><text x="1063" y="50">李敏</text>
+<rect x="970" y="136" width="185" height="74"/><text x="1063" y="182">项目组甲</text>
+<path d="M192 105H294"/><path d="M603 105H486"/><path d="M774 92H816V41H966"/><path d="M774 118H816V173H966"/>
+<g class="label"><text x="245" y="90">下设</text><text x="543" y="90">隶属</text><text x="892" y="29">向其汇报</text><text x="892" y="161">负责</text></g>
+</svg></div>
+<div class="rows">
+<div><b>按关系找到人</b><p>「约项目组甲的负责人和他的直属上级。」先找到王伟，再沿汇报关系找到李敏。</p></div>
+<div><b>保留关系的有效期</b><p>「上季度的负责人是谁？」人员调岗后，仍可按当时的任职关系解释历史安排。</p></div>
+</div>
+</section>
+<section data-c="扩展设想 · 主动协助">
+<small>07　/　日程类型与偏好　·　待实现</small>
+<h2>从记下一件事，到持续帮用户跟进</h2>
+<p>「每周五下班前交周报。帮我找一小时写，尽量放在上午，开始前十分钟提醒我。」</p>
+<div class="rows">
+<div><b>待办与截止时间</b><p>分别记录交付期限、预计用时和完成状态。周五下班前是截止时间，实际写作可以安排在更早的空档。</p></div>
+<div><b>周期与单次例外</b><p>每周生成一次待办。「这周改到周四」只调整本周，后续仍按周五执行。</p></div>
+<div><b>相对提醒</b><p>提醒跟随写作时段。若从九点改到十点，提醒也从八点五十移到九点五十。</p></div>
+<div><b>个人偏好</b><p>区分「这次尽量放上午」和「以后都优先排上午」。长期偏好由用户确认，随时可以查看和修改。</p></div>
+</div>
+</section>
+<footer><div id="bar"></div><button id="toc">☰　目录</button><output id="count"></output><button id="prev" aria-label="上一页">←</button><button id="next" aria-label="下一页">→</button></footer>
+</main>
+<dialog id="menu" aria-label="演示目录"><button id="closeMenu">关闭 ×</button></dialog>
+<script>
+const $ = id => document.getElementById(id)
+const pages = [...document.querySelectorAll('section')]
+let index = 0
+function show(i){
+  index = Math.max(0,Math.min(pages.length-1,i))
+  pages.forEach((s,n)=>s.classList.toggle('on',n===index))
+  $('chapter').textContent=pages[index].dataset.c
+  $('count').textContent=(index+1)+' / '+pages.length
+  $('bar').style.width=100*(index+1)/pages.length+'%'
+  $('prev').disabled=!index
+  $('next').disabled=index===pages.length-1
+  window.scrollTo(0,0)
+}
+pages.forEach((s,n)=>{
+  const b=document.createElement('button')
+  b.textContent=String(n+1).padStart(2,'0')+'　'+(s.querySelector('h1,h2').textContent)
+  b.onclick=()=>{$('menu').close();show(n)}
+  $('menu').append(b)
+})
+$('toc').onclick=()=>$('menu').showModal()
+$('closeMenu').onclick=()=>$('menu').close()
+$('prev').onclick=()=>show(index-1)
+$('next').onclick=()=>show(index+1)
+document.onkeydown=e=>{
+  if($('menu').open||e.altKey||e.metaKey||e.ctrlKey)return
+  if(e.key==='ArrowRight')show(index+1)
+  if(e.key==='ArrowLeft')show(index-1)
+}
+const cases=[
+  ['把明天下午和老王的会推迟一小时。','查到两场。你指三点的项目评审，还是五点的项目例会？','未写入。先确定目标。','原安排 · 仅展示评审与面试',1],
+  ['项目评审。先看看会不会冲突。','假设改到 16:00–17:00，与面试重叠 30 分钟。','未写入。评审仍在 15:00 开始。','假设方案 · 虚线表示尚未保存',3],
+  ['那就只推迟半小时。','已保存为 15:30–16:30，恰好在面试开始时结束。','一次改期，开始和结束各推迟 30 分钟。','已保存 · 两场首尾相接',2]
+]
+function step(i){
+  const [ask,out,change,mode,start]=cases[i]
+  $('ask').textContent='「'+ask+'」'
+  $('out').textContent=out
+  $('change').textContent=change
+  $('taskStep').textContent=[
+    'Session 保存每轮对话。第一轮先检索，找到两场会议，还需要用户确定目标。',
+    'Operation 仍是调整评审。用户已确定目标，助手可以先完成冲突检查，暂缓改期。',
+    '「那就」沿用当前任务。三轮对话完成检索、推演和改期，只有最后一步改变了日程。'
+  ][i]
+  $('mode').textContent=mode
+  $('meeting').className=i===1?'idea':'event'
+  $('meeting').style.gridArea='1 / '+start+' / 2 / span 2'
+}
+function choices(id,select,initial=0){
+  const group=[...$(id).children]
+  group.forEach((button,i)=>button.onclick=()=>{
+    group.forEach(b=>b.setAttribute('aria-pressed',b===button))
+    select(i)
+  })
+  group[initial].click()
+}
+choices('edits',i=>{
+  $('slot').textContent=i===2?'周五　16:00–17:00':'周五　15:00–16:00'
+  $('place').textContent=i?'地点　三楼自习室':'地点　未指定'
+})
+$('meetings').innerHTML=['周一 项目评审','周二 技术讨论','周三 项目评审','周四 项目评审','周五 项目例会','周五 周报讨论'].map((t,i)=>
+  '<rect x="148" y="'+(10+i*52)+'" width="174" height="40"/><text x="235" y="'+(37+i*52)+'">'+t+'</text>').join('')
+const actions=[
+  ['15:00','创建会议，最初定在下午三点。'],
+  ['16:00','从三点推迟到四点，形成第一次改期记录。'],
+  ['17:00','再推迟一小时，会议从四点改到五点。'],
+  ['16:00','撤销 A3，新增一条从五点改回四点的补偿记录。'],
+  ['14:00','从四点提前两小时，之前的操作依然可以追溯。']
+]
+$('historySteps').innerHTML=actions.map(([time],i)=>'<button>A'+(i+1)+'<br>'+time+'</button>').join('')
+choices('historySteps',i=>$('historyResult').textContent='A'+(i+1)+'　'+actions[i][1],3)
+const routes=[
+  ['person attend item','从我参加的会议找到其他参与人，按人物 ID 统计场次。同名的人也能分别计数。'],
+  ['item','查目标时段内所有占用时间的日程，合并忙碌区间，再找出剩下的连续空档。'],
+  ['action affect item','按日程 ID 查已提交的回执，对比前后时间。一次改期即使改变两个字段，也只计一次。'],
+  ['session contains task organize action affect item','回到原会话。四点方案会和面试重叠半小时，用户随后选了三点半。单看当前日程无法知道原因。']
+]
+$('map').append($('ontology').firstElementChild.cloneNode(true))
+choices('routes',i=>{
+  const [keys,answer]=routes[i]
+  for(const node of $('map').querySelectorAll('[data-key]')){
+    node.setAttribute('class',keys.split(' ').includes(node.dataset.key)?'selected':'faded')
+  }
+  $('answer').textContent=answer
+})
+choices('steps',step)
+show(0)
+</script>
+</html>

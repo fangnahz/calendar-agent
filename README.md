@@ -1,6 +1,18 @@
-# Calendar Agent
+# Calendar Agent · 日程智能体
 
-一个用中文管理个人日程的网页助手。说“把项目评审改到下午四点”，助手找到对应日程后直接改期。即使与面试撞期，也保留两项安排，在对话甘特图中用斜纹标出重叠时段。想避开冲突时，可以明确说“有冲突就不改”。
+一个用中文管理个人日程的 Toy Project。我想试试，给大模型一组日程工具，它能不能听懂「如果改到四点呢？」和「就改到四点吧」之间的区别。
+
+**[打开交互式项目导览 ↗](https://github.com/fangnahz/calendar-agent/raw/refs/heads/main/docs/design/showcase.html)**　·　[快速启动](#本地运行)　·　[三分钟演示](#三分钟演示)　·　[设计记录](docs/design/DESIGN.md)
+
+导览是一个独立的 HTML 文件。下载后用浏览器打开，按左右方向键翻页，或从目录跳转。无需安装依赖或配置模型，就能查看知识图谱、切换改期方案、跟踪工具调用流程。
+
+## 先看一次改期
+
+假设明天 15:00 有一小时的项目评审，16:30 有一场面试。
+
+- **「如果把评审推迟一小时呢？」** 助手会算出两场会议重叠半小时，保留原安排。
+- **「就改到四点吧。」** 助手保存新时间，在甘特图上标出冲突。
+- **「评审实际改过几次？」** 助手查写入记录，回答一次。之前讨论的方案不计入改期次数。
 
 ![项目评审已改到下午四点，甘特图标出与面试重叠的半小时](docs/guides/workspace.png)
 
@@ -29,7 +41,7 @@ cp -n .env.example .env
 uv run --locked --env-file .env uvicorn web:create_app --factory --host 127.0.0.1 --port 8001
 ```
 
-打开 [本机工作空间](http://127.0.0.1:8001/)。建议用桌面版 Chromium，在同一个数据目录只启动一个服务进程。桌面端可以拖动分隔线，左右两栏独立收起，再次打开时恢复该栏默认宽度。左下角「···」可切换浅色。命令行入口为 `uv run --locked --env-file .env main.py`，每行一轮，Ctrl+D 结束。
+打开 [本机工作空间](http://127.0.0.1:8001/)。建议用桌面版 Chromium，在同一个数据目录只启动一个服务进程。桌面端可以拖动分隔线，左右两栏独立收起，再次打开时恢复该栏默认宽度。点击侧栏的太阳或月亮图标切换深浅色。命令行入口为 `uv run --locked --env-file .env main.py`，每行一轮，Ctrl+D 结束。
 
 ## 直接管理
 
@@ -89,10 +101,6 @@ uv run --locked --with playwright pytest -q
 | [backend/](backend/) | 工具、领域操作、SQLite、会话与并发控制 |
 | [frontend/](frontend/) | 原生 HTML、CSS、JavaScript 工作空间 |
 | [tests/](tests/) | 工具、CLI、HTTP、浏览器及进程重启测试 |
-| [docs/requirements/](docs/requirements/task-spec.md) | 编程题原文 |
+| [项目导览](docs/design/showcase.html) | 可离线浏览的交互式 HTML，含设计图、示例和扩展设想 |
 | [docs/design/](docs/design/DESIGN.md) | 架构、领域决策及限制 |
 | [docs/guides/](docs/guides/) | 截图及学习教程 |
-
-## 交付前检查
-
-用独立检出验证依赖和启动命令，按上表演练，检查 [.env.example](.env.example) 仅含占位配置。分享私有仓库时，需另行确认评审账号有读取权限。

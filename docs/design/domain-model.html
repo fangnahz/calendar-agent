@@ -601,7 +601,7 @@ header .actions{font-size:14px;color:var(--accent)}header .actions a{white-space
 <p><strong>按 token 预算压缩。</strong> 一轮批量查询可能比十轮澄清更长。预算不足时用摘要替换较早的工作上下文，保留近期原话、已否决方案的原因和可回查的引用。原始消息和领域历史仍保留。遇到指代不清或授权存疑时回查原文。摘要不能新增授权。阈值和近期原文长度待测试。</p></div></details>
 <details><summary><span class="num">细读</span>失败处理与待验证选择</summary><div class="supp"><p>提交结果未知时先核对动作记录和日程现状，避免重复提交。仍无法确认时明确告知用户，不能宣称成功或失败。执行已成功但回复中断时，恢复后依据实际记录答复。</p>
 <p>首版自建 Agent Loop，通过 OpenAI Python SDK 调用模型，用 SQLite 保存日程、会话状态和动作记录。</p>
-<p><strong>待验证。</strong> 首版用三轮改期对话验证任务恢复、预览不改动日程和提交结果可追溯。三天内的交付范围、组合动作部分失败的处理、重试与循环上限仍待确定。</p>
+<p><strong>待验证。</strong> 首版用三轮改期对话验证任务恢复、预览不改动日程和提交结果可追溯。组合动作部分失败的处理、重试与循环上限见<a href="DESIGN.md">当前设计记录</a>。</p>
 </div></details>
 </section>
 </main>
