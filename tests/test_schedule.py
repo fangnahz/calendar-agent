@@ -122,3 +122,42 @@ def test_old_schedule_read_and_upgrade():
     assert item["attending"] and item["busy"] and store.DB.read_bytes() == before
     result = save_schedule.invoke(dict(item_id=7, attending=False))
     assert not result["item"]["busy"] and result["item"]["people"] == [{"id": 3, "name": "小王"}]
+
+
+@pytest.mark.parametrize(("old_name", "name"), [("陈明", "陈明"), ("我", "")])
+def test_migrate_self_into_person_and_participant(old_name, name):
+    import sqlite3
+    store.DB.parent.mkdir()
+    with sqlite3.connect(store.DB) as db:
+        db.executescript("""
+            CREATE TABLE profile(id INTEGER PRIMARY KEY, name TEXT, aliases TEXT);
+            CREATE TABLE person(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+            INSERT INTO person VALUES(1,'老王');
+            CREATE TABLE item(id INTEGER PRIMARY KEY, title TEXT, start TEXT, end TEXT,
+                              location TEXT, attending INTEGER NOT NULL DEFAULT 1, busy INTEGER NOT NULL DEFAULT 1);
+            INSERT INTO item VALUES(1,'例会','2027-01-02T09:00','2027-01-02T10:00','',1,0);
+            INSERT INTO item VALUES(2,'代记','2027-01-02T11:00','2027-01-02T12:00','',0,1);
+            CREATE TABLE participant(item INTEGER, person INTEGER, PRIMARY KEY(item,person));
+            INSERT INTO participant VALUES(1,1),(2,1);
+        """)
+        db.execute("INSERT INTO profile VALUES(0,?,?)", (old_name, '["小陈"]'))
+    before = search_schedule.invoke({})
+    with store.database() as db:
+        assert store.profile(db)["name"] == name
+        assert store.has_table(db, "profile")
+    assert create_person.invoke({"name": "小李"})["id"] == 2
+    assert search_schedule.invoke({}) == before
+    with store.database() as db:
+        assert not store.has_table(db, "profile")
+        assert db.execute("SELECT name FROM person WHERE id=0").fetchone()[0] == name
+        assert db.execute("SELECT name FROM alias WHERE person=0").fetchone()[0] == "小陈"
+        assert [tuple(r) for r in db.execute("SELECT * FROM participant ORDER BY item,person")] == [
+            (1, 0), (1, 1), (2, 1)]
+    with pytest.raises(store.Invalid):
+        store.write(None, "person", person_id=0, name="我")
+    store.write(None, "person", person_id=0, name="陈先生")
+    assert search_schedule.invoke({}) == before
+    save_schedule.invoke({"item_id": 1, "attending": False})
+    with store.database() as db:
+        assert not db.execute("SELECT 1 FROM participant WHERE person=0").fetchone()
+        assert store.profile(db)["aliases"] == ["小陈"]

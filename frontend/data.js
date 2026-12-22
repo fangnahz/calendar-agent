@@ -14,14 +14,16 @@ function update() {
   $('#add').disabled = locked
   for (const node of [name,aliases]) node.readOnly = locked
   $('#cancel').disabled = locked
-  $('#savePerson').disabled = locked || !dirty() || !name.value.trim()
+  $('#savePerson').disabled = locked || !dirty() || (selected!==0 && !name.value.trim())
   info.textContent = locked ? '正在核对保存结果…' : dirty() ? '未保存' : ''
 }
 function edit(person, adding=false) {
   selected = person?.id
   form.hidden = !person && !adding
   $('#personTitle').textContent = selected===0 ? '本人资料' : selected ? '编辑人物' : '新增人物'
-  $('#personID').textContent = selected ? 'ID '+selected : ''
+  name.required = selected!==0
+  name.placeholder = selected===0 ? '未设置姓名' : ''
+  $('#personID').textContent = selected!=null ? 'ID '+selected : ''
   original = {name:person?.name || '', aliases:person?.aliases?.join('，') || ''}
   name.value = original.name
   aliases.value = original.aliases
@@ -59,9 +61,9 @@ function draw() {
     const row = button('',()=>select(p),p.is_self?'selfLink':'personLink')
     row.dataset.id = p.id
     row.setAttribute('aria-pressed',p.id===selected)
-    row.append(el('span',Array.from(p.name)[0],'avatar'),el('span',p.name,'ellipsis'))
+    row.append(el('span',Array.from(p.name)[0] || '人','avatar'),el('span',p.name || '未设置姓名','ellipsis'))
     if (p.aliases?.length) row.append(el('small',p.aliases.join('、'),'ellipsis'))
-    row.append(el('span',p.is_self?'本人':'ID '+p.id,'tag'))
+    row.append(el('span',p.is_self?'我':'ID '+p.id,'tag'))
     if (p.is_self) { list.append(row); continue }
     const group = el('div',null,'row')
     const more = button('•••',()=>{
@@ -101,7 +103,7 @@ function receipt(result) {
   if (result.deleted_person) return '已删除人物 '+result.deleted_person.name
   if (result.deleted) return '已删除 '+result.deleted.length+' 项日程'
   if (result.restored) return '已恢复 '+result.restored.length+' 项日程'
-  return result.person ? result.person.name+'（ID '+result.person.id+'）' : result.item.title+'（日程 ID '+result.item.id+'）'
+  return result.person ? (result.person.name || '未设置姓名')+'（ID '+result.person.id+'）' : result.item.title+'（日程 ID '+result.item.id+'）'
 }
 function pending(record, resolve) {
   const node = el('div')
@@ -192,7 +194,7 @@ export function dataPanel() {
   form.oninput = update
   form.onsubmit = async e => {
     e.preventDefault()
-    if (locked || !dirty() || !name.value.trim()) return
+    if (locked || !dirty() || (selected!==0 && !name.value.trim())) return
     const body = {id:selected}
     if (name.value!==original.name) body.name=name.value.trim()
     if (selected==null || aliases.value!==original.aliases) {

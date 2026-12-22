@@ -8,6 +8,7 @@ const minutes = t => Number(t.slice(11,13))*60+Number(t.slice(14))
 const percent = minutes => (minutes/1440*100)+'%'
 const weekdays = '一二三四五六日'
 let focus = day(new Date(),0), items = [], revision = 0, selected, baseline
+let selfName = '我'
 let people = [], saving = false, submit, participantDraft
 const editor = $('#editor')
 const fields = ['title','location','start','end']
@@ -264,7 +265,7 @@ export async function loadCalendar(position=false) {
 function participants(ids) {
   const area = $('#participants div')
   area.replaceChildren()
-  const names = $('#attending').checked ? ['我'] : []
+  const names = $('#attending').checked ? [selfName] : []
   for (const p of people) {
     const label = el('label'), input = el('input')
     input.type = 'checkbox'
@@ -281,6 +282,8 @@ function checked() {
   return Array.from(editor.querySelectorAll('#participants input:checked'), n=>Number(n.value))
 }
 export function setPeople(rows) {
+  const me = rows.find(p=>p.is_self)
+  selfName = me?.name ? me.name+'（我）' : '我'
   people = rows.filter(p=>!p.is_self)
   if (!editor.hidden && !saving) participants(participantDraft ?? baseline.person_ids)
 }

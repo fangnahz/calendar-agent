@@ -13,7 +13,7 @@ request_id: ContextVar[str | store.Operation | None] = ContextVar("request_id", 
 def list_people(include_self: bool = False) -> str:
     """读取联系人及 ID、别名。include_self=true 时首项为本人资料。"""
     with store.database() as db:
-        return json.dumps(([store.profile(db)] if include_self else []) + store.people(db), ensure_ascii=False)
+        return json.dumps(store.people(db, include_self=include_self), ensure_ascii=False)
 
 
 @tool

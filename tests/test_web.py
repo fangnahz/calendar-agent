@@ -171,7 +171,7 @@ def test_clarify_and_create_once(server, tmp_path):
         {"answer": "已创建小林（ID 1）"},
     ]
     with closing(sqlite3.connect(database)) as db:
-        assert db.execute("SELECT id, name FROM person").fetchall() == [(1, "小林")]
+        assert db.execute("SELECT id, name FROM person ORDER BY id").fetchall() == [(0, ""), (1, "小林")]
     assert events(client, "名单", other)[-1] == {"answer": "小林"}
 
 
@@ -254,7 +254,7 @@ def test_disconnect_after_commit(tmp_path, monkeypatch, confirmed):
         assert notice not in details and "create_person" not in details
         assert "private" not in page.locator("main").text_content()
         with closing(sqlite3.connect("data/calendar.sqlite3")) as db:
-            assert db.execute("SELECT name FROM person").fetchall() == [("小林",)]
+            assert db.execute("SELECT name FROM person ORDER BY id").fetchall() == [("",), ("小林",)]
         browser.close()
 
 

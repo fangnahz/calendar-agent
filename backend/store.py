@@ -51,14 +51,22 @@ def database(*, write=False):
                 id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
                 start TEXT NOT NULL, end TEXT NOT NULL, location TEXT NOT NULL)""")
             columns = {r["name"] for r in db.execute("PRAGMA table_info(item)")}
-            for field in ("attending", "busy"):
-                if field not in columns:
-                    db.execute(f"ALTER TABLE item ADD COLUMN {field} INTEGER NOT NULL DEFAULT 1")
-            db.execute("""CREATE TABLE IF NOT EXISTS profile(
-                id INTEGER PRIMARY KEY CHECK(id=0), name TEXT NOT NULL, aliases TEXT NOT NULL)""")
+            if "busy" not in columns:
+                db.execute("ALTER TABLE item ADD COLUMN busy INTEGER NOT NULL DEFAULT 1")
             db.execute("""CREATE TABLE IF NOT EXISTS participant(
                 item INTEGER REFERENCES item ON DELETE CASCADE,
                 person INTEGER REFERENCES person, PRIMARY KEY(item,person))""")
+            if not has_self(db):
+                me = profile(db)
+                db.execute("INSERT INTO person(id,name) VALUES (?,?)", (SELF_ID, me["name"]))
+                db.executemany("INSERT OR IGNORE INTO alias VALUES (?,?)",
+                               [(SELF_ID, alias) for alias in me.get("aliases", [])])
+                # 旧日历默认本人参加，上一版已允许退出。
+                condition = " WHERE attending" if "attending" in columns else ""
+                db.execute("INSERT INTO participant SELECT id,? FROM item" + condition, (SELF_ID,))
+                if "attending" in columns:
+                    db.execute("ALTER TABLE item DROP COLUMN attending")
+                db.execute("DROP TABLE IF EXISTS profile")
             db.execute("""CREATE TABLE IF NOT EXISTS receipt(
                 request TEXT PRIMARY KEY, action TEXT NOT NULL, result TEXT NOT NULL,
                 saved TEXT DEFAULT (datetime('now','localtime')))""")
@@ -74,16 +82,32 @@ def has_table(db, table):
     ).fetchone() is not None
 
 
-def profile(db):
+def has_self(db):
+    return has_table(db, "person") and db.execute(
+        "SELECT 1 FROM person WHERE id=?", (SELF_ID,)
+    ).fetchone() is not None
+
+
+def legacy_self(db):
+    # 旧库在首次写入前仍可只读访问。
+    me = {"id": SELF_ID, "name": ""}
     if has_table(db, "profile") and (row := db.execute("SELECT * FROM profile").fetchone()):
-        return {"id": SELF_ID, "is_self": True, "name": row["name"], "aliases": json.loads(row["aliases"])}
-    return {"id": SELF_ID, "is_self": True, "name": "我", "aliases": []}
+        if row["name"] not in SELF_NAMES:
+            me["name"] = row["name"]
+        aliases = [a for a in json.loads(row["aliases"]) if a not in SELF_NAMES]
+        if aliases:
+            me["aliases"] = aliases
+    return me
 
 
-def people(db):
-    if db is None:
-        return []
-    rows = {r["id"]: dict(r) for r in db.execute("SELECT id,name FROM person ORDER BY id")}
+def profile(db):
+    return people(db, include_self=True)[0]
+
+
+def people(db, *, include_self=False):
+    rows = {}
+    if has_table(db, "person"):
+        rows = {r["id"]: dict(r) for r in db.execute("SELECT id,name FROM person ORDER BY id")}
     if has_table(db, "merged"):
         for r in db.execute("SELECT * FROM merged"):
             rows.pop(r["old"])
@@ -93,6 +117,9 @@ def people(db):
     if has_table(db, "deleted_person"):
         for r in db.execute("SELECT id FROM deleted_person"):
             rows.pop(r["id"])
+    me = rows.pop(SELF_ID, None)
+    if include_self:
+        return [{**(me or legacy_self(db)), "is_self": True}, *rows.values()]
     return list(rows.values())
 
 
@@ -108,15 +135,9 @@ def current_id(db, person_id):
 
 
 def save_person(db, name, person_id=None, aliases=None):
-    name = clean(name)
-    if person_id == SELF_ID:
-        if aliases is None:
-            aliases = profile(db)["aliases"]
-        aliases = list(dict.fromkeys(clean(a, "别名") for a in aliases if a.strip() != name))
-        db.execute("INSERT OR REPLACE INTO profile VALUES (0,?,?)", (name, json.dumps(aliases)))
-        return profile(db)
+    name = name.strip() if person_id == SELF_ID and isinstance(name, str) else clean(name)
     if name in SELF_NAMES or any(a.strip() in SELF_NAMES for a in aliases or []):
-        raise Invalid("本人称呼已保留，请在人物页编辑本人资料。")
+        raise Invalid("“我”和“本人”等是身份称呼，请填写姓名或其他别名。")
     if person_id is None:
         person_id = db.execute("INSERT INTO person(name) VALUES (?)", (name,)).lastrowid
     elif current_id(db, person_id) != person_id or not db.execute(
@@ -128,7 +149,7 @@ def save_person(db, name, person_id=None, aliases=None):
         db.executemany("INSERT OR IGNORE INTO alias VALUES (?,?)",
                        [(person_id, clean(a, "别名")) for a in aliases if a.strip() != name])
     db.execute("DELETE FROM alias WHERE person=? AND name=?", (person_id, name))
-    return next(p for p in people(db) if p["id"] == person_id)
+    return next(p for p in people(db, include_self=True) if p["id"] == person_id)
 
 
 def delete_person(db, person_id):
@@ -184,12 +205,15 @@ def schedule(db, start=None, end=None, item_id=None):
         AND (? IS NULL OR end>?) AND (? IS NULL OR start<?) ORDER BY start,id""",
         (item_id, item_id, start, start, end, end))
     items = []
+    unified = has_self(db)
     for row in rows:
         members = db.execute("""SELECT p.id,p.name FROM person p JOIN participant m
             ON p.id=m.person WHERE m.item=? ORDER BY p.id""", (row["id"],))
-        item = {**row, "people": [dict(p) for p in members]}
-        for field in ("attending", "busy"):
-            item[field] = bool(item.get(field, True))
+        participants = {p["id"]: dict(p) for p in members}
+        attending = participants.pop(SELF_ID, None) is not None
+        item = {**row, "people": list(participants.values())}
+        item["attending"] = attending if unified else bool(item.get("attending", True))
+        item["busy"] = bool(item.get("busy", True))
         items.append(item)
     return items
 
@@ -238,7 +262,7 @@ def change(db, fields, item_id=None, *, preview=False, delete=False, keep_durati
             selected.append(person["id"])
         for name in item.pop("names", []):
             matches = [p for p in entries if name.strip() in [p["name"], *p.get("aliases", [])]]
-            if name.strip() in SELF_NAMES or name.strip() in [me["name"], *me["aliases"]]:
+            if name.strip() in SELF_NAMES or name.strip() in [me["name"], *me.get("aliases", [])]:
                 raise Invalid("该称呼可能指本人，请用 attending 设置本人，其他同名人物请用 ID。")
             if len(matches) > 1:
                 raise Invalid("有多位同名人物，请指定 ID：" + "、".join(str(p["id"]) for p in matches))
@@ -252,15 +276,22 @@ def change(db, fields, item_id=None, *, preview=False, delete=False, keep_durati
     if not preview:
         if before == item:
             raise Invalid("日程已是这个安排，无需修改。")
-        params = (item["title"], start, end, item["location"].strip(), item["attending"], item["busy"])
+        params = (item["title"], start, end, item["location"].strip(), item["busy"])
         if item_id is None:
-            item_id = db.execute("INSERT INTO item(title,start,end,location,attending,busy) VALUES (?,?,?,?,?,?)", params).lastrowid
+            item_id = db.execute("INSERT INTO item(title,start,end,location,busy) VALUES (?,?,?,?,?)", params).lastrowid
         else:
-            db.execute("UPDATE item SET title=?,start=?,end=?,location=?,attending=?,busy=? WHERE id=?", (*params, item_id))
+            db.execute("UPDATE item SET title=?,start=?,end=?,location=?,busy=? WHERE id=?", (*params, item_id))
             db.execute("DELETE FROM participant WHERE item=?", (item_id,))
-        db.executemany("INSERT INTO participant VALUES (?,?)", [(item_id, p["id"]) for p in item["people"]])
+        save_participants(db, item_id, item["attending"], [p["id"] for p in item["people"]])
         item = schedule(db, item_id=item_id)[0]
     return {"before": before, "item": item, "conflicts": conflicts}
+
+
+def save_participants(db, item_id, attending, contacts):
+    ids = set(contacts)
+    if attending:
+        ids.add(SELF_ID)
+    db.executemany("INSERT INTO participant VALUES (?,?)", [(item_id, key) for key in ids])
 
 
 def receipt(db, request):
@@ -296,11 +327,10 @@ def restore_items(db, deletion):
     active = {p["id"] for p in people(db)}
     restored = []
     for row in rows:
-        db.execute("""INSERT INTO item(id,title,start,end,location,attending,busy)
-                      VALUES (:id,:title,:start,:end,:location,:attending,:busy)""",
-                   {"attending": True, "busy": True, **row})
-        db.executemany("INSERT OR IGNORE INTO participant VALUES (?,?)",
-                       [(row["id"], key) for p in row["people"] if (key := current_id(db, p["id"])) in active])
+        db.execute("""INSERT INTO item(id,title,start,end,location,busy)
+                      VALUES (:id,:title,:start,:end,:location,:busy)""", {"busy": True, **row})
+        contacts = [key for p in row["people"] if (key := current_id(db, p["id"])) in active]
+        save_participants(db, row["id"], row.get("attending", True), contacts)
         restored.extend(schedule(db, item_id=row["id"]))
     return {"restored": restored}
 
@@ -320,8 +350,8 @@ def write(request, action, **args):
         if action == "person":
             previous = None
             if args.get("person_id") is not None:
-                previous = profile(db) if args["person_id"] == SELF_ID else next(
-                    (p for p in people(db) if p["id"] == args["person_id"]), None)
+                previous = next(
+                    (p for p in people(db, include_self=True) if p["id"] == args["person_id"]), None)
                 if previous and args.get("name") is None and args.get("aliases") is not None:
                     args["name"] = previous["name"]
             result = {"person": save_person(db, **args)}
