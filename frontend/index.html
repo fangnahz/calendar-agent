@@ -12,25 +12,35 @@
   <symbol id="star" viewBox="0 0 32 32">
     <path d="M16 1v10m0 10v10M1 16h10m10 0h10M5.4 5.4l7 7m7.2 7.2 7 7M5.4 26.6l7-7m7.2-7.2 7-7" stroke="currentColor" stroke-width="3.8"/>
   </symbol>
+  <symbol id="compose" viewBox="0 0 24 24"><path d="M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7M10 11l9-9 3 3-9 9-4 1Z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5"/></symbol>
   <symbol id="bubble" viewBox="0 0 20 20"><path d="M3 16.8V5q0-2 2-2h10q2 0 2 2v8q0 2-2 2H7Z"/></symbol>
   <symbol id="panel" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14"/></symbol>
   <symbol id="arrow" viewBox="0 0 20 20"><path d="M10 17V3m-6 6 6-6 6 6"/></symbol>
 </svg>
 <div id="shade" hidden></div>
 <nav aria-label="会话">
-  <header><svg class="logo"><use href="#star"/></svg>Calendar Agent</header>
-  <button id="new" class="primary" disabled>＋　新建会话</button>
-  <h2>历史会话</h2>
+  <header><svg class="logo"><use href="#star"/></svg><strong>Calendar Agent</strong>
+    <button id="fold" class="icon push" aria-label="收起侧边栏"><svg><use href="#panel"/></svg></button>
+  </header>
+  <button id="new" disabled><svg><use href="#compose"/></svg>新聊天</button>
+  <label class="find"><svg><use href="#search"/></svg><input type="search" id="query" aria-label="搜索聊天" placeholder="搜索聊天"></label>
+  <div class="row historyBar"><h2>聊天</h2><button class="push" id="manage">管理</button></div>
+  <div id="sessionBatch" class="row" hidden><button id="pickAll">全选</button><button class="danger push" id="removeSessions">删除</button></div>
   <div id="sessions"></div>
-  <footer><span class="avatar">我</span> 个人工作空间</footer>
+  <footer><span class="avatar">我</span>个人工作空间<button class="icon push" id="settings" aria-label="显示设置">···</button></footer>
 </nav>
+<div id="options" popover></div>
+<div id="preferences" popover><button id="theme"></button><button id="reset">恢复默认栏宽</button></div>
+<dialog id="question"><form><h2></h2><p></p><input aria-label="会话标题" maxlength="100">
+  <div class="row"><button class="push" type="button">取消</button><button type="submit"></button></div>
+</form></dialog>
 <div class="split" id="leftSplit" role="separator" aria-orientation="vertical" aria-label="调整历史栏宽度" tabindex="0"></div>
 <section id="center">
   <header>
     <button id="collapse" class="icon" aria-label="切换历史会话栏" title="切换历史会话栏"><svg><use href="#panel"/></svg></button>
     <h1 id="title">新会话</h1>
-    <button id="theme" class="outline">☼ 浅色</button>
-    <button id="reset" title="恢复默认栏宽" aria-label="恢复默认栏宽">重置</button>
+
     <button class="mobile" id="openData">日程</button>
   </header>
   <main role="log" aria-label="对话" aria-live="polite"></main>

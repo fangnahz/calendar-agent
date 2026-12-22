@@ -32,6 +32,8 @@ def initialize():
                 db.execute(f"ALTER TABLE turn ADD COLUMN {name} {kind}")
         db.execute("""CREATE TABLE IF NOT EXISTS submission(
             request TEXT PRIMARY KEY, payload TEXT, phase TEXT NOT NULL, reason TEXT)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS session_info(
+            session TEXT PRIMARY KEY, title TEXT, pinned INTEGER DEFAULT 0, deleted INTEGER DEFAULT 0)""")
         # 服务独占锁已经取得，旧工作线程不可能再提交，排队的输入仍需用户决定。
         db.execute("UPDATE submission SET phase='stopped' WHERE phase IN ('running','writing')")
         db.execute("""UPDATE turn SET phase='stopped' WHERE phase IN ('running','writing')

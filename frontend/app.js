@@ -1,3 +1,4 @@
+import {sidebar, titleOf} from './history.js'
 import {$, el, button, icon, layout, check, read, post, remember, recall, pendingKeys} from './ui.js'
 import {dataPanel, refresh} from './data.js'
 
@@ -10,19 +11,7 @@ const createSession = (id=crypto.randomUUID()) => {
   return sessions.get(id)
 }
 
-function history() {
-  const nav = $('#sessions')
-  nav.replaceChildren()
-  for (const s of [...sessions.values()].reverse()) {
-    if (!s.turns.length) continue
-    const row = button('',()=>select(s))
-    row.setAttribute('aria-pressed',s===current)
-    row.append(icon('bubble'),el('span',s.turns[0].message,'ellipsis'))
-    if (s.turns.some(t=>t.running)) row.append(el('small','执行中'))
-    else if (s.unread) row.append(el('small','已完成'))
-    nav.append(row)
-  }
-}
+const history = sidebar(sessions,select,createSession)
 function select(s) {
   if (current) current.draft = input.value
   current = s
@@ -151,8 +140,8 @@ function content(t) {
 function show() {
   if (!current) return
   const turns=current.turns
-  history()
-  $('#title').textContent=turns[0]?.message || '新会话'
+  history(current)
+  $('#title').textContent=titleOf(current)
   log.replaceChildren()
   if (!turns.length) {
     const welcome=el('div')
@@ -340,7 +329,7 @@ input.oninput=()=>{
   input.style.height='auto'
   input.style.height=input.scrollHeight+'px'
 }
-$('#new').onclick=()=>select(createSession())
+
 
 async function boot() {
   layout()
@@ -349,6 +338,8 @@ async function boot() {
     const rows=await read('/sessions')
     for (const [id,turns] of Object.entries(rows)) {
       const s=createSession(id)
+      s.title=turns[0]?.title
+      s.pinned=turns[0]?.pinned
       for (const row of turns) {
         const t=upsert(s,row)
         if (t.running) waitFor(s,t)

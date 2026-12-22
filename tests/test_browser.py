@@ -167,11 +167,14 @@ def test_week_preview_focus_and_history(desktop):
     expect(page.locator(".chart")).to_have_count(2)
     assert page.locator(".chart").all_text_contents() == before
     assert len(client.get("/items", params={"start": date_key, "end": str(date.today()+timedelta(days=1))}).json()) == 3
+    page.locator("#settings").click()
     page.locator("#theme").click()
-    page.locator("#collapse").click()
+    page.locator("#fold").click()
     assert page.locator("aside").bounding_box()["width"] == 720
     page.reload()
     expect(page.locator("body")).to_have_class("light collapsed")
+    page.locator("#collapse").click()
+    page.locator("#settings").click()
     page.locator("#reset").click()
     handle = page.locator("#rightSplit").bounding_box()
     page.mouse.move(handle["x"]+4, 40)
@@ -408,3 +411,31 @@ def test_reply_progress_and_completion(desktop):
     send(page, "你好")
     expect(page.locator(".incomplete")).to_have_text("执行失败")
     expect(page.locator(".complete")).to_have_count(2)
+
+
+def test_manage_history(desktop):
+    client, page, invoke = desktop
+    invoke.return_value = AIMessage(content="已查看")
+    page.goto(str(client.base_url))
+    for msg in ["周三会议", "周四面试"]:
+        page.locator("#new").click()
+        send(page, msg)
+        expect(page.locator(".complete")).to_have_count(1)
+    page.locator(".more").first.click()
+    page.get_by_text("重命名", exact=True).click()
+    page.locator("#question input").fill("招聘")
+    page.locator("#question [type=submit]").click()
+    expect(page.locator("#title")).to_have_text("招聘")
+    page.locator(".more").first.click()
+    page.locator("#options").get_by_text("置顶").click()
+    expect(page.locator("#sessions h3").first).to_have_text("置顶")
+    page.reload()
+    page.locator("#query").fill("周四")
+    expect(page.locator(".sessionLink")).to_have_text("招聘")
+    page.locator("#query").fill("")
+    page.locator("#manage").click()
+    page.locator("#pickAll").click()
+    page.locator("#removeSessions").click()
+    page.locator("#question [type=submit]").click()
+    expect(page.locator("#sessions")).to_contain_text("暂无聊天")
+    assert client.get("/sessions").json() == {}

@@ -61,7 +61,7 @@ export function pendingKeys(prefix) {
 
 export function layout() {
   const body = document.body
-  const defaults = {left:.15, right:.50, collapsed:false}
+  const defaults = {left:.18, right:.50, collapsed:false}
   let layout = recall('calendar.layout') || {...defaults}
   const clamp = (n, low, high) => Math.min(Math.max(n, low), high)
   function apply() {
@@ -101,7 +101,7 @@ export function layout() {
   $('#reset').onclick = () => { layout = {...defaults}; apply(); persist() }
   function theme(light) {
     body.classList.toggle('light', light)
-    $('#theme').textContent = light ? '☾ 深色' : '☼ 浅色'
+    $('#theme').textContent = light ? '切换到深色模式' : '切换到浅色模式'
   }
   theme(!!recall('calendar.light'))
   $('#theme').onclick = () => {
@@ -121,8 +121,40 @@ export function layout() {
   }
   $('#openData').onclick = () => drawer('aside')
   $('#closeData').onclick = $('#shade').onclick = () => drawer()
-  $('nav').addEventListener('click', e => { if (e.target.closest('button')) drawer() })
+  $('#fold').onclick = () => innerWidth<=1080 ? drawer() : $('#collapse').click()
+  $('#settings').onclick = e => popup($('#preferences'),e.currentTarget)
+  $('#preferences').onclick = () => $('#preferences').hidePopover()
+  $('nav').addEventListener('click', e => { if (e.target.closest('#new,.sessionLink')) drawer() })
   document.addEventListener('keydown', e => { if (e.key === 'Escape') drawer() })
   window.addEventListener('resize', () => { apply(); drawer() })
   apply()
+}
+
+export function popup(menu, anchor) {
+  const rect = anchor.getBoundingClientRect()
+  menu.showPopover()
+  menu.style.left = Math.max(8, Math.min(rect.right-20,innerWidth-menu.offsetWidth-8))+'px'
+  menu.style.top = Math.max(8, Math.min(rect.bottom,innerHeight-menu.offsetHeight-8))+'px'
+  menu.querySelector('button')?.focus()
+}
+
+export function ask(title, description, action, initial=null) {
+  const dialog = $('#question'), field = $('#question input'), submit = $('#question [type=submit]')
+  $('#question h2').textContent = title
+  $('#question p').textContent = description
+  field.hidden = initial===null
+  field.value = initial ?? ''
+  submit.textContent = action
+  submit.className = field.hidden ? 'destructive' : 'primary'
+  dialog.returnValue = ''
+  $('#question [type=button]').onclick = () => dialog.close()
+  $('#question form').onsubmit = e => {
+    e.preventDefault()
+    if (field.hidden || field.value.trim()) dialog.close('ok')
+  }
+  dialog.showModal()
+  if (!field.hidden) { field.focus(); field.select() }
+  return new Promise(resolve => {
+    dialog.onclose = () => resolve(dialog.returnValue==='ok' && (field.hidden || field.value.trim()))
+  })
 }

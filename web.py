@@ -3,6 +3,7 @@ import json
 import sqlite3
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException
@@ -15,6 +16,12 @@ from backend.conversation import Conversations
 from main import configured_model
 
 FRONTEND = Path(__file__).parent / "frontend"
+
+
+class SessionEdit(BaseModel):
+    sessions: list[UUID] = Field(min_length=1)
+    action: Literal["rename", "pin", "unpin", "delete"]
+    title: str = Field(default="", max_length=100)
 
 
 class Turn(BaseModel):
@@ -136,9 +143,37 @@ def create_app(model=None):
     def sessions():
         result = {}
         with journal.database() as db:
-            for row in db.execute("SELECT * FROM turn ORDER BY id"):
-                result.setdefault(row["session"], []).append(journal.public(row))
+            for row in db.execute("""SELECT turn.*, info.title, info.pinned FROM turn
+                    LEFT JOIN session_info info USING(session) WHERE NOT coalesce(info.deleted,0) ORDER BY id"""):
+                turns = result.setdefault(row["session"], [])
+                turn = journal.public(row)
+                if not turns and (row["title"] or row["pinned"]):
+                    turn.update(title=row["title"], pinned=bool(row["pinned"]))
+                turns.append(turn)
         return result
+
+    @app.patch("/sessions")
+    def manage_sessions(edit: SessionEdit):
+        ids = {str(key) for key in edit.sessions}
+        if edit.action != "delete" and len(ids) != 1:
+            raise HTTPException(422, "请选择一个会话")
+        with conversations.lock, journal.database() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for key in ids:
+                rows = db.execute("SELECT phase FROM turn WHERE session=?", (key,)).fetchall()
+                if not rows:
+                    raise HTTPException(404, "会话不存在")
+                db.execute("INSERT OR IGNORE INTO session_info(session) VALUES (?)", (key,))
+                if edit.action == "delete":
+                    if key in conversations.active or any(r[0] in ("running", "writing", "queued") for r in rows):
+                        raise HTTPException(409, "请先完成或取消进行中的会话")
+                    db.execute("UPDATE session_info SET deleted=1 WHERE session=?", (key,))
+                elif edit.action == "rename":
+                    title = store.clean(edit.title, "会话标题")
+                    db.execute("UPDATE session_info SET title=? WHERE session=?", (title, key))
+                else:
+                    db.execute("UPDATE session_info SET pinned=? WHERE session=?", (edit.action == "pin", key))
+        return {"ok": True}
 
     @app.get("/turns/{key}/events")
     def watch(key: int):

@@ -45,6 +45,8 @@ class Conversations:
 
     def send(self, session, key, message):
         with self.lock, database() as db:
+            if db.execute("SELECT 1 FROM session_info WHERE session=? AND deleted", (session,)).fetchone():
+                raise HTTPException(409, "会话已删除，请新建会话")
             if not journal.register(db, key, [session, message], "running"):
                 row = db.execute("SELECT * FROM turn WHERE request=?", (key,)).fetchone()
                 return iter([{"turn": journal.public(row)}])
