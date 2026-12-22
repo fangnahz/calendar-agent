@@ -1,4 +1,4 @@
-import {$, el, button, read, protect} from './ui.js'
+import {$, el, button, read, protect, ask} from './ui.js'
 
 const pad = n => String(n).padStart(2,'0')
 const date = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())
@@ -12,10 +12,130 @@ let people = [], saving = false, submit, participantDraft
 const editor = $('#editor')
 const fields = ['title','location','start','end']
 
+let listing = innerWidth<=830, multiple = false, visible = []
+const picked = new Set()
+const timeString = d => date(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes())
+
+function createAt(d, minute, copy) {
+  if (saving) return
+  protect(dirtyItem(),()=>{
+    const start = day(d,0)
+    start.setMinutes(minute)
+    const end = new Date(start)
+    end.setHours(start.getHours()+1)
+    edit(copy ? {...copy,id:null,title:copy.title+'（副本）'} :
+      {title:'',location:'',start:timeString(start),end:timeString(end),people:[]})
+    editor.elements.namedItem('title').focus()
+  })
+}
+
+function agenda() {
+  $('#agenda').hidden = !listing
+  $('#heads').hidden = $('#hours').hidden = $('#legend').hidden = listing
+  $('#weekView').setAttribute('aria-pressed',!listing)
+  $('#listView').setAttribute('aria-pressed',listing)
+  if (!listing) return
+  const list=$('#entries'), first=monday(focus), filter=$('#filter').value.trim().toLowerCase()
+  visible=items.filter(i=>i.start<date(day(first,7)) && i.end>date(first)+'T00:00' &&
+    [i.title,i.location,...i.people.map(p=>p.name)].some(v=>v.toLowerCase().includes(filter)))
+  for (const key of picked) if (!visible.some(i=>i.id===key)) picked.delete(key)
+  list.replaceChildren()
+  let previous
+  for (const item of visible) {
+    const start=item.start.slice(0,10)
+    if (start!==previous) {
+      list.append(el('h3',start+'  周'+weekdays[(new Date(item.start).getDay()+6)%7]))
+      previous=start
+    }
+    const row=multiple ? el('label') : button('',()=>openItem(item))
+    if (multiple) {
+      const box=el('input')
+      box.type='checkbox'
+      box.checked=picked.has(item.id)
+      box.onchange=()=>{
+        if (box.checked) picked.add(item.id)
+        else picked.delete(item.id)
+        count()
+      }
+      row.append(box)
+    }
+    const details=el('div')
+    const end=item.end.slice(0,10)===start ? item.end.slice(11) : item.end.slice(5).replace('T',' ')
+    details.append(el('b',item.title),el('small',[item.location,...item.people.map(p=>p.name)].filter(Boolean).join(' · ')))
+    row.append(el('time',item.start.slice(11)+' – '+end),details)
+    if (items.some(other=>other.id!==item.id && other.start<item.end && other.end>item.start))
+      row.append(el('small','重叠','conflict'))
+    list.append(row)
+  }
+  if (!visible.length) list.append(el('p',filter?'本周没有匹配的日程':'本周暂无日程','mut'))
+  count()
+}
+function count() {
+  $('#multiple').textContent=multiple?'取消':'多选'
+  $('#batch').hidden=!multiple
+  $('#quantity').textContent='已选 '+picked.size+' 项'
+  $('#selectAll').textContent=picked.size && picked.size===visible.length?'取消全选':'全选'
+  $('#removeItems').disabled=!picked.size || saving
+}
+function setView(list, select=false) {
+  if (saving) return
+  protect(dirtyItem(),()=>{
+    edit(null)
+    listing=list
+    multiple=select
+    picked.clear()
+    agenda()
+    if (!listing) loadCalendar(true)
+  })
+}
+function openItem(item) {
+  if (saving || selected===item.id) return
+  protect(dirtyItem(),()=>edit(item))
+}
+
+function notice(message, deletion) {
+  const node=$('#notice')
+  node.hidden=false
+  node.replaceChildren(el('span',message))
+  if (deletion) node.append(button('撤销',()=>restore(deletion)))
+  node.append(button('×',()=>{node.hidden=true},'push'))
+}
+export async function restore(deletion) {
+  if (saving) return
+  lock(true)
+  const result=await submit({operation:'restore',deletion})
+  lock(false)
+  if (result.state!=='saved') return notice(result.reason || '恢复失败',deletion)
+  notice('已恢复 '+result.result.restored.length+' 项日程')
+  await loadCalendar()
+}
+function lock(value) {
+  saving=value
+  for (const input of editor.elements) input.disabled=value
+  for (const input of document.querySelectorAll('#batch button,#agenda input,#notice button,#multiple,#newItem')) input.disabled=value
+  count()
+  if (!value && !editor.hidden) update()
+}
+async function remove(rows) {
+  if (saving || !rows.length) return
+  const preview=rows.slice(0,5).map(i=>i.start.replace('T',' ')+'  '+i.title).join('\n')
+  if (!await ask('删除 '+rows.length+' 项日程？',preview+(rows.length>5?'\n等 '+rows.length+' 项':'')+'\n删除后可撤销。','删除')) return
+  lock(true)
+  const result=await submit({operation:'delete',ids:rows.map(i=>i.id)})
+  lock(false)
+  if (result.state!=='saved') return notice(result.reason || '删除失败')
+  edit(null)
+  multiple=false
+  picked.clear()
+  notice('已删除 '+rows.length+' 项日程',result.request)
+  await loadCalendar()
+}
+
 function choose(d) {
   if (saving) return
   protect(dirtyItem(), () => {
     edit(null)
+    picked.clear()
     focus = d
     loadCalendar(true)
   })
@@ -52,6 +172,11 @@ function markOverlap(col, start, end) {
 function column(d) {
   const key = date(d)
   const col = el('div',null, key === date(focus) ? 'col selected' : 'col')
+  col.onclick = e => {
+    if (e.target!==col) return
+    const minute=Math.floor((e.clientY-col.getBoundingClientRect().top)/col.offsetHeight*96)*15
+    createAt(d, minute)
+  }
   const parts = items.filter(i => i.start < date(day(d,1)) && i.end > key+'T00:00')
     .map(i => ({item:i, start:i.start < key ? 0 : minutes(i.start),
       end:i.end.slice(0,10) === key ? minutes(i.end) : 1440}))
@@ -68,10 +193,7 @@ function column(d) {
     for (const p of active) markOverlap(col,part.start,Math.min(part.end,p.end))
   }
   for (const {item,start,end,lane,group} of parts) {
-    const node = button(item.title, () => {
-      if (selected === item.id || saving) return
-      protect(dirtyItem(), () => edit(item))
-    }, 'event')
+    const node = button(item.title, () => openItem(item), 'event')
     node.dataset.id = item.id
     node.classList.toggle('selected', item.id === selected)
     node.title = item.title+' · '+item.start.replace('T',' ')+' 至 '+item.end.replace('T',' ')
@@ -79,7 +201,7 @@ function column(d) {
     node.append(el('small',start ? item.start.slice(11) : '00:00'))
     Object.assign(node.style,{top:percent(start),height:'max(5px,'+percent(end-start)+')',
       left:lane*100/group.width+'%',width:100/group.width+'%'})
-    node.style.setProperty('--c',item.id%2 ? 'var(--a)' : 'var(--blue)')
+    node.style.setProperty('--c','var(--a)')
     col.prepend(node)
   }
   if (date(new Date()) === key) {
@@ -91,6 +213,7 @@ function column(d) {
   return col
 }
 function week() {
+  agenda()
   const start = monday(focus), end = day(start,6)
   const heads = $('#heads'), grid = $('#grid')
   const ticks = el('div')
@@ -153,21 +276,27 @@ function checked() {
 }
 export function setPeople(rows) {
   people = rows
-  if (selected && !saving) participants(participantDraft ?? baseline.person_ids)
+  if (!editor.hidden && !saving) participants(participantDraft ?? baseline.person_ids)
 }
 function changes() {
   const patch = {}
-  if (!selected) return patch
+  if (editor.hidden) return patch
   for (const key of fields) {
     const value = editor.elements.namedItem(key).value
-    if (value !== baseline[key]) patch[key] = value
+    if (!selected || value !== baseline[key]) patch[key] = value
   }
   if (participantDraft && String(participantDraft)!==String(baseline.person_ids)) patch.person_ids = participantDraft
+  if (!selected) patch.person_ids=participantDraft ?? baseline.person_ids
   return patch
 }
 export function dirtyItem() { return Object.keys(changes()).length>0 }
 function update() {
-  $('#saveItem').disabled = saving || !dirtyItem()
+  const {start,end,title}=editor.elements
+  const invalid=!start.value || !end.value || start.value>=end.value
+  $('#saveItem').disabled = saving || !dirtyItem() || !title.value.trim() || invalid
+  const overlap=items.filter(i=>i.id!==selected && i.start<end.value && i.end>start.value)
+  $('#overlap').textContent=invalid?'结束时间须晚于开始时间':overlap.length ?
+    '与 '+overlap.map(i=>i.title).join('、')+' 时间重叠' : ''
   $('#itemInfo').textContent = dirtyItem() ? '未保存' : ''
 }
 function edit(item) {
@@ -178,15 +307,31 @@ function edit(item) {
   participantDraft = null
   baseline = {...item, person_ids:item.people.map(p=>p.id)}
   for (const name of fields) editor.elements.namedItem(name).value = item[name]
-  $('#itemID').textContent = 'ID '+selected
+  $('#editorTitle').textContent=selected?'日程详情':'新建日程'
+  $('#saveItem').textContent=selected?'保存修改':'创建日程'
+  $('#deleteItem').hidden=$('#copyItem').hidden=$('#undo').hidden=!selected
   participants(baseline.person_ids)
   $('#participants').open = false
   update()
-  const overlap = items.filter(i => i.id!==selected && i.start<item.end && i.end>item.start)
-  if (overlap.length) $('#itemInfo').textContent = '与 '+overlap.map(i=>i.title).join('、')+' 时间重叠'
 }
 export function calendar(save) {
   submit = save
+  $('#weekView').onclick=()=>setView(false)
+  $('#listView').onclick=()=>setView(true)
+  $('#filter').oninput=()=>{ picked.clear(); agenda() }
+  $('#multiple').onclick=()=>setView(true,!multiple)
+  $('#selectAll').onclick=()=>{
+    if (picked.size===visible.length) picked.clear()
+    else visible.forEach(i=>picked.add(i.id))
+    agenda()
+  }
+  $('#removeItems').onclick=()=>remove(visible.filter(i=>picked.has(i.id)))
+  $('#deleteItem').onclick=()=>remove([baseline])
+  $('#copyItem').onclick=()=>createAt(focus,0,baseline)
+  $('#newItem').onclick=()=>{
+    const now=new Date()
+    createAt(focus,date(focus)===date(now)?Math.min(23,now.getHours()+1)*60:540)
+  }
   $('#monthTitle').onclick = () => {
     $('#days').hidden = !$('#days').hidden
     $('#monthTitle').setAttribute('aria-expanded',!$('#days').hidden)
@@ -211,15 +356,15 @@ export function calendar(save) {
     e.preventDefault()
     if (!dirtyItem() || saving) return
     const patch = changes()
-    saving = true
-    for (const input of editor.elements) input.disabled = true
+    lock(true)
     $('#itemInfo').textContent = '正在保存…'
-    const outcome = await submit({item:selected, ...patch})
-    saving = false
-    for (const input of editor.elements) input.disabled = false
+    const creating=!selected
+    const outcome = await submit(creating?{operation:'create',...patch}:{item:selected,...patch})
+    lock(false)
     if (outcome.state === 'saved') {
       const item = outcome.result.item
-      edit(item)
+      edit(creating?null:item)
+      if (creating) notice('已创建「'+item.title+'」'+(outcome.result.conflicts.length?' · 注意时间重叠':''))
       focus = new Date(item.start)
       await loadCalendar(true)
       if (selected===item.id && !dirtyItem()) $('#itemInfo').textContent = '已保存'+(outcome.result.conflicts.length?' · 注意时间重叠':'')

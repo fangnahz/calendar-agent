@@ -66,13 +66,15 @@ export async function loadPeople() {
 export function refresh() { return Promise.all([loadPeople(),loadCalendar()]) }
 
 function receipt(result) {
+  if (result.deleted) return '已删除 '+result.deleted.length+' 项日程'
+  if (result.restored) return '已恢复 '+result.restored.length+' 项日程'
   return result.person ? result.person.name+'（ID '+result.person.id+'）' : result.item.title+'（日程 ID '+result.item.id+'）'
 }
 function pending(record, resolve) {
   const node = el('div')
   $('#pending').append(node)
   const key = prefix+record.request
-  const label = record.item ? '日程 ID '+record.item :
+  const label = record.operation ? ({create:'新增日程',delete:'删除日程',restore:'恢复日程'})[record.operation] : record.item ? '日程 ID '+record.item :
     (record.id?'编辑人物 ID '+record.id:'新增人物')+' · '+(record.name ?? '别名')
   async function verify(stop=false) {
     const task = check(record.request, stop)
@@ -87,14 +89,14 @@ function pending(record, resolve) {
       }
       if (resolve) {
         node.remove()
-        resolve(outcome)
+        resolve({...outcome,request:record.request})
       } else if (outcome.state==='saved') {
         node.textContent = '已核实保存成功 · '+receipt(outcome.result)
         node.append(button('知道了',()=>node.remove()))
         await refresh()
       } else {
         node.textContent = label+' · '+(outcome.reason || '未写入')
-        if (!record.item) {
+        if (!record.item && !record.operation) {
           const restore = () => {
             if (locked) return
             edit(people.find(p=>p.id===record.id),true)
@@ -126,11 +128,12 @@ async function submit(body) {
   const key = prefix+record.request
   if (!remember(key,record)) return {state:'absent',reason:'浏览器无法保存核对凭据，未发送。请允许本地存储。'}
   try {
-    const {item,...payload} = record
-    const result = item ? await read('/items/'+item,post(payload,'PATCH')) : await read('/people',post(payload))
+    const {item,operation,...payload} = record
+    const result = operation ? await read(operation==='create'?'/items':'/items/'+operation,post(payload)) :
+      item ? await read('/items/'+item,post(payload,'PATCH')) : await read('/people',post(payload))
     if (result.state==='saved' || result.state==='absent') {
       remember(key,null)
-      return result
+      return {...result,request:record.request}
     }
   } catch { /* 请求可能已经提交，改走只读核对。 */ }
   return new Promise(resolve=>pending(record,resolve))
@@ -142,6 +145,7 @@ export function dataPanel() {
     $('#peopleTab').setAttribute('aria-pressed',person)
     $('#directory').hidden=!person
     $('#schedule').hidden=person
+    $('#newItem').hidden=person
     if (person) loadPeople()
     else loadCalendar(true)
   }
@@ -182,7 +186,7 @@ export function dataPanel() {
   })
   loadCalendar(true)
   const records = pendingKeys(prefix).map(recall).filter(r=>r?.request)
-  for (const record of records) if (!record.item) recovering.add(prefix+record.request)
+  for (const record of records) if (!record.item && !record.operation) recovering.add(prefix+record.request)
   locked = !!recovering.size
   update()
   loadPeople().then(()=>records.forEach(record=>pending(record)))

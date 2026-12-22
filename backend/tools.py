@@ -91,7 +91,8 @@ def history(item_id: int | None = None) -> list:
         for row in db.execute("SELECT result,saved FROM receipt ORDER BY rowid DESC"):
             result = json.loads(row["result"])
             item = result.get("item") or result.get("before") or {}
-            if item_id is None or item.get("id") == item_id:
+            batch = result.get("deleted") or result.get("restored") or []
+            if item_id is None or item.get("id") == item_id or any(i["id"] == item_id for i in batch):
                 actions.append({"time": row["saved"], **result})
         return actions
 

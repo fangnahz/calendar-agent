@@ -340,7 +340,7 @@ def test_workspace(server):
             send("创建一个人")
             api.expect(page.locator("main summary").filter(has_text="正在请求模型")).to_be_visible()
             box.fill("甲草稿")
-            page.get_by_role("button", name="新建会话").click()
+            page.get_by_role("button", name="新聊天").click()
             api.expect(box).to_have_value("")
             send("小林")
             api.expect(page.get_by_text("你好，小林")).to_be_visible()
@@ -482,3 +482,24 @@ def test_create_people_in_one_request(server, parallel):
     client.post("/chat", json=body).raise_for_status()
     assert client.get("/people").json() == expected
     assert invoke.call_count == 1
+
+
+def test_calendar_batch_atomic_undo(server):
+    client, invoke = server
+
+    def save(path, **fields):
+        return client.post(path, json={"request": str(uuid4()), **fields}).json()
+
+    save("/people", name="小陈")
+    items = [save("/items", title=title, start="2026-12-22T23:30", person_ids=[1])["result"]["item"]
+             for title in ["评审", "讨论"]]
+    assert save("/items/delete", ids=[1, 99])["state"] == "absent"
+    deletion = str(uuid4())
+    body = {"request": deletion, "ids": [1, 2]}
+    for _ in range(2):
+        assert client.post("/items/delete", json=body).json()["result"]["deleted"] == items
+    assert client.get("/items?start=2026-12-23&end=2026-12-24").json() == []
+    assert save("/items/restore", deletion=deletion)["result"]["restored"] == items
+    assert save("/items/delete", ids=[1, 2])["state"] == "saved"
+    assert save("/items/restore", deletion=deletion)["state"] == "absent"
+    assert not invoke.called

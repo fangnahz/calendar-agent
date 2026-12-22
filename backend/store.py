@@ -204,6 +204,24 @@ def receipt(db, request):
     return None
 
 
+def restore_items(db, deletion):
+    # 一次删除仅允许撤销一次，避免旧回执覆盖后来重新删除的日程。
+    saved = receipt(db, deletion) or {}
+    rows = saved.get("deleted")
+    if saved.get("before") and saved.get("item") is None:
+        rows = [saved["before"]]
+    db.execute("CREATE TABLE IF NOT EXISTS restored(deletion TEXT PRIMARY KEY)")
+    if not rows or not db.execute("INSERT OR IGNORE INTO restored VALUES (?)", (deletion,)).rowcount:
+        raise Invalid("删除记录无效或已经撤销。")
+    restored = []
+    for row in rows:
+        db.execute("INSERT INTO item(id,title,start,end,location) VALUES (:id,:title,:start,:end,:location)", row)
+        db.executemany("INSERT OR IGNORE INTO participant VALUES (?,?)",
+                       [(row["id"], current_id(db, p["id"])) for p in row["people"]])
+        restored.extend(schedule(db, item_id=row["id"]))
+    return {"restored": restored}
+
+
 def write(request, action, **args):
     with database(write=True) as db:
         assert db is not None
@@ -223,6 +241,10 @@ def write(request, action, **args):
             if not names:
                 raise Invalid("请提供人物姓名")
             result = {"people": [save_person(db, name) for name in names]}
+        elif action == "delete_items":
+            result = {"deleted": [change(db, {}, key, delete=True)["before"] for key in args["ids"]]}
+        elif action == "restore_items":
+            result = restore_items(db, **args)
         elif action == "merge":
             result = {"person": merge_people(db, **args), "sources": list(args.values())}
         else:

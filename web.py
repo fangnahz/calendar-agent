@@ -37,6 +37,16 @@ class Person(BaseModel):
     aliases: list[str] | None = None
 
 
+class DeleteItems(BaseModel):
+    request: UUID
+    ids: list[int] = Field(min_length=1)
+
+
+class RestoreItems(BaseModel):
+    request: UUID
+    deletion: UUID
+
+
 class Item(BaseModel):
     request: UUID
     title: str | None = None
@@ -123,6 +133,19 @@ def create_app(model=None):
     @app.post("/people")
     def save_person(person: Person):
         return submit(str(person.request), "person", person_id=person.id, name=person.name, aliases=person.aliases)
+
+    @app.post("/items")
+    def create_item(item: Item):
+        fields = item.model_dump(exclude={"request"}, exclude_none=True)
+        return submit(str(item.request), "schedule", fields=fields)
+
+    @app.post("/items/delete")
+    def delete_items(batch: DeleteItems):
+        return submit(str(batch.request), "delete_items", ids=sorted(set(batch.ids)))
+
+    @app.post("/items/restore")
+    def restore_items(batch: RestoreItems):
+        return submit(str(batch.request), "restore_items", deletion=str(batch.deletion))
 
     @app.patch("/items/{item_id}")
     def save_item(item_id: int, item: Item):

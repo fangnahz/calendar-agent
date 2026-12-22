@@ -62,27 +62,35 @@
       <button id="scheduleTab" aria-pressed="true">日程</button>
       <button id="peopleTab" aria-pressed="false">人物</button>
     </div>
-    <button id="refresh" title="刷新当前数据">↻ 刷新</button>
+    <button id="refresh" title="刷新当前数据" aria-label="刷新">↻</button>
+    <button id="newItem" class="primary">＋ 新建日程</button>
     <button class="mobile" id="closeData">关闭</button>
   </header>
   <div id="pending" role="status"></div>
   <div id="schedule">
     <section id="month">
       <div class="row">
-        <button id="monthTitle" aria-expanded="true"></button>
-        <button id="today" class="outline push">今天</button>
+        <button id="monthTitle" aria-expanded="false"></button>
+        <button id="today" class="outline">今天</button>
         <button id="prevMonth" aria-label="上个月">‹</button>
         <button id="nextMonth" aria-label="下个月">›</button>
+        <div class="switch push"><button id="weekView">周</button><button id="listView">列表</button></div>
       </div>
-      <div id="days"></div>
+      <div id="days" hidden></div>
     </section>
     <div id="week">
       <div class="row weekbar">
-        <b id="range"></b><small class="push"><i class="stripe"></i> 重叠时段</small>
+        <b id="range"></b><small class="push" id="legend"><i class="stripe"></i> 重叠时段</small>
         <button id="prevWeek" aria-label="上周">‹</button>
         <button id="nextWeek" aria-label="下周">›</button>
       </div>
       <div id="calendarInfo" role="status"></div>
+        <div id="notice" role="status" hidden></div>
+        <div id="agenda" hidden>
+          <div class="row"><input type="search" id="filter" aria-label="搜索本周日程" placeholder="搜索本周日程、地点或参与人"><button id="multiple">多选</button></div>
+          <div id="batch" class="row" hidden><button id="selectAll">全选</button><span id="quantity"></span><button class="push danger" id="removeItems">删除</button></div>
+          <div id="entries"></div>
+        </div>
       <div id="heads" class="cols"></div>
       <div id="hours" tabindex="0" aria-label="每小时日程">
         <div id="grid" class="cols"></div>
@@ -90,19 +98,25 @@
     </div>
     <form id="editor" hidden>
       <div class="row">
-        <h2>日程详情</h2><span id="itemID"></span>
+        <h2 id="editorTitle">日程详情</h2><span id="itemID"></span>
         <button type="button" class="push" id="undo">还原</button>
-        <button class="primary" id="saveItem">保存修改</button>
+
         <button type="button" id="hideItem" aria-label="收起详情">×</button>
       </div>
       <div class="fields">
-        <label>日程名称<input name="title" required></label>
+        <label>日程名称<input name="title" placeholder="添加标题" required></label>
         <label>地点<input name="location" placeholder="未设置"></label>
         <label>开始时间<input name="start" type="datetime-local" required></label>
         <label>结束时间<input name="end" type="datetime-local" required></label>
       </div>
       <details id="participants"><summary>参与人</summary><div></div></details>
-      <div id="itemInfo" role="status"></div>
+      <div id="overlap" role="status"></div>
+      <div class="row actions">
+        <button type="button" class="danger" id="deleteItem">删除</button>
+        <button type="button" id="copyItem">复制</button>
+        <div id="itemInfo" role="status"></div>
+        <button class="primary push" id="saveItem">保存修改</button>
+      </div>
     </form>
   </div>
   <div id="directory" hidden>

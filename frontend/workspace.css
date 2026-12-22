@@ -196,3 +196,42 @@ dialog::backdrop,#shade { background:#0007 }
   .event { padding:1px; font-size:11px }
   #chat { font-size:14px }
 }
+
+/* 周历与议程共享日期导航和浮动编辑器。 */
+#refresh { font-size:20px; padding:4px 7px }
+#month { padding:10px 16px }
+#month .row { gap:3px }
+#month .row .switch button { font-size:13px; padding:4px 11px }
+.switch { background:var(--bg); padding:3px; border:1px solid var(--line); border-radius:10px }
+.weekbar .push[hidden]+button { margin-left:auto }
+#schedule { position:relative; min-height:0 }
+#week { --hour:64px }
+.col { cursor:crosshair }
+.event { scroll-margin:70px; min-height:16px; padding:1px 4px }
+.event:hover,.event:focus-visible { z-index:1; min-height:38px }
+#editor { position:absolute; bottom:12px; right:12px; width:min(490px,calc(100% - 24px)); max-height:calc(100% - 24px); border:1px solid var(--line); border-radius:16px; box-shadow:0 10px 42px #0004; z-index:2; padding:16px }
+#editor .fields { gap:12px; margin:14px 0 }
+#editor .fields input { margin-top:4px; min-width:0 }
+#editor .actions { margin-top:12px; flex-wrap:wrap; gap:5px }
+#itemInfo { flex:1; min-width:40px }
+#agenda { display:flex; flex-direction:column; min-height:0; padding:6px 10px; flex:1 }
+#filter { flex:1; border:1px solid var(--line); padding:8px 12px; border-radius:10px }
+#entries { overflow:auto; margin-top:12px }
+#entries h3 { font-size:13px; padding:10px 0; color:var(--mut) }
+#entries :is(button,label) { cursor:pointer; text-align:left; white-space:normal; display:flex; gap:10px; width:100%; padding:12px 6px; align-items:center; color:var(--ink); font-size:14px; border-top:1px solid var(--line); overflow-wrap:anywhere }
+#entries div { flex:1 }
+#entries small { display:block }
+#entries time { font-size:13px; max-width:108px; color:var(--a) }
+#entries label:hover,#entries label:has(:checked) { background:var(--soft) }
+#entries .conflict { color:var(--hot) }
+#notice { display:flex; align-items:center; gap:8px; color:var(--ink); background:var(--card); padding:4px 10px; margin:4px; border-radius:10px }
+#notice span { overflow-wrap:anywhere }
+#notice button { color:var(--a) }
+@media(max-width:520px) {
+  aside header { padding:0 9px; gap:4px }
+  #tabs { gap:6px }
+  #month { padding:8px }
+  #month .row button:not(#monthTitle) { padding-inline:6px }
+  #editor .fields { grid-template-columns:1fr }
+  #editor { padding:12px }
+}
