@@ -59,14 +59,15 @@ function execution(t) {
   const trace=t.trace||[]
   const n = kind=>trace.filter(([k])=>k===kind).length
   const d=el('details',null,'track')
-  d.open=!!t.open
-  d.ontoggle=()=>{t.open=d.open}
+  d.open=t.open ?? true
+  d.ontoggle=()=>{if (d.isConnected) t.open=d.open}
   const summary=el('summary')
   let label = t.status || (t.answer?'已答复':'正在处理')
   if (t.phase==='stopped') label='执行未完成'
   if (t.phase==='interrupted') label='已中断'
   if (t.running) label=t.steps?.at(-1) || '正在处理'
   if (t.lost) label=t.checkState==='running'?'执行中 · 连接已断开':'状态待核对'
+  summary.append(el('b','SSE'))
   if (trace.length) summary.append(plot(trace,t.running && !t.lost && trace.at(-1)[0]!=='result'))
   summary.append(el('span',label))
   const counts = (t.lost || t.disconnected?'已记录 · ':'')+'模型 '+n('model')+' / 工具 '+n('tool')
@@ -120,19 +121,22 @@ function chart(plan,saved) {
 
 function content(t) {
   const article=el('article')
-  article.append(icon('star','logo'))
   if (['queued','cancelled','merged'].includes(t.phase)) {
     const text={queued:'等待上一轮结果',cancelled:'已取消执行',merged:'已合并到下一轮'}
     article.append(el('small',text[t.phase]))
     return article
   }
+  article.append(execution(t))
   if (t.answer) {
     const p=el('p')
     t.answer.split('**').forEach((s,i)=>p.append(i%2?el('strong',s):s))
     article.append(p)
   }
   if (t.charts && !t.running) for (const data of t.charts) article.append(chart(data,t.saved))
-  article.append(execution(t))
+  if (t.phase==='done' && t.answer && !t.running && !t.lost && !t.warning) {
+    const failed=['执行失败','模型未返回答复','未执行'].includes(t.status) || t.status?.includes('未收全')
+    article.append(el('small',failed ? t.status : '✓ 回复完成',failed ? 'incomplete' : 'complete'))
+  }
   if (t.disconnected && !t.lost && !t.warning) article.append(el('small','连接曾中断 · '+(t.answer?'已取得答复':'未收到答复')))
   if (t.warning) article.append(el('div',t.warning,'warn'))
   if (t.lost) {
@@ -270,9 +274,9 @@ async function receive(s,t,url,options) {
         }
         if (data.step) t.steps.push(data.step)
         if (data.warning) t.warning=data.warning
-        if (data.interrupted) Object.assign(t,{phase:'interrupted',running:false,open:false})
+        if (data.interrupted) Object.assign(t,{phase:'interrupted',running:false})
         if (data.answer) {
-          Object.assign(t,{answer:data.answer,received:true,phase:'done',running:false,open:false})
+          Object.assign(t,{answer:data.answer,received:true,phase:'done',running:false})
           if (t.saved) refresh()
         }
         render(s)

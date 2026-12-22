@@ -370,3 +370,41 @@ def test_chat_lost_before_registration(desktop):
     expect(page.locator("main")).to_contain_text("已终止，未写入")
     expect(page.locator("#chat button")).to_be_enabled()
     assert client.get("/people").json() == [] and not invoke.called
+
+
+def test_reply_progress_and_completion(desktop):
+    client, page, invoke = desktop
+    release = Event()
+
+    def slow(messages):
+        release.wait(10)
+        return AIMessage(content="你好！")
+
+    invoke.side_effect = slow
+    page.goto(str(client.base_url))
+    send(page, "你好")
+    try:
+        expect(page.locator(".track ol")).to_be_visible()
+        expect(page.locator(".complete")).to_have_count(0)
+        page.locator(".track summary").click()
+        expect(page.locator(".track ol")).to_be_hidden()
+    finally:
+        release.set()
+    expect(page.locator(".complete")).to_have_text("✓ 回复完成")
+    expect(page.locator(".track ol")).to_be_hidden()
+    invoke.side_effect = None
+    invoke.return_value = create("小李", "小王", "小林")
+    send(page, "创建小李，小王，小林")
+    expect(page.locator(".complete")).to_have_count(2)
+    expect(page.locator(".track ol").last).to_be_visible()
+    expect(page.locator("article .logo")).to_have_count(0)
+    expect(page.locator("article > p").last).to_contain_text("小林（ID 3）")
+    page.reload()
+    expect(page.locator(".track[open]")).to_have_count(2)
+    expect(page.locator(".complete")).to_have_count(2)
+    page.set_viewport_size({"width": 375, "height": 730})
+    assert page.locator("main").evaluate("el=>el.scrollWidth <= el.clientWidth")
+    invoke.side_effect = RuntimeError()
+    send(page, "你好")
+    expect(page.locator(".incomplete")).to_have_text("执行失败")
+    expect(page.locator(".complete")).to_have_count(2)

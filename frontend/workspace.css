@@ -53,23 +53,24 @@ body.collapsed { --left:0px!important }
 #center { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; grid-column:3; min-width:0 }
 #center header { padding:0 14px; font-size:13px; gap:5px }
 #title { flex:1 }
-main { overflow:auto; overflow-wrap:anywhere; padding:28px 5% 12px }
+#center { --gutter:max(5%, (100% - 720px) / 2) }
+main { overflow:auto; overflow-wrap:anywhere; padding:28px var(--gutter) 8px }
 p { white-space:pre-wrap }
-.user { width:fit-content; max-width:88%; margin:0 0 12px auto; padding:10px 15px; border-radius:14px 14px 3px 14px; background:var(--bubble); font-size:15px }
-article { display:grid; grid-template-columns:24px minmax(0,1fr); gap:9px 10px; margin:18px 0 30px }
-article > :not(.logo) { grid-column:2 }
-article > .logo { grid-row:1; width:22px; height:22px; margin-top:2px }
-article > p { line-height:1.8; font-size:15px }
+.user { width:fit-content; max-width:85%; margin-left:auto; padding:10px 16px; border-radius:20px; background:var(--bubble); font-size:15px }
+article { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; margin:20px 0 36px }
+article > p { line-height:1.8; font-size:16px }
+.complete { color:var(--a); font-weight:500 }
+.incomplete { color:var(--hot) }
 #welcome { margin:clamp(22px,13vh,160px) auto 0; max-width:400px }
 #welcome .logo { width:40px; height:40px }
 #welcome h2 { font-size:clamp(21px,1.8vw,28px); margin:18px 0 10px; letter-spacing:-.5px }
 #welcome p { color:var(--mut); line-height:1.8; max-width:25em }
-#composer { padding:0 5% 20px }
+#composer { padding:0 var(--gutter) 20px }
 #chips { display:flex; flex-wrap:wrap; gap:7px; margin-bottom:10px }
 .chip { border-radius:20px; color:var(--mut); font-size:12px; padding:6px 10px }
-#chat { border:1px solid var(--line); background:var(--card); border-radius:14px; padding:12px 14px }
+#chat { border:1px solid var(--line); background:var(--card); border-radius:24px; padding:14px 16px 10px; box-shadow:0 3px 16px #0000000a }
 #chat:focus-within { border-color:var(--a) }
-textarea { display:block; width:100%; resize:none; min-height:56px; max-height:22vh; outline:none!important; font-size:15px }
+textarea { display:block; width:100%; resize:none; min-height:38px; max-height:22vh; outline:none!important; font-size:15px }
 ::placeholder { color:var(--mut) }
 #chat button { margin-left:auto; border-radius:50% }
 details { font-size:12px; color:var(--mut) }
@@ -77,9 +78,11 @@ summary { cursor:pointer; color:var(--a); border-radius:5px; padding:3px 0; list
 summary::-webkit-details-marker { display:none }
 summary::after { content:"⌄"; margin-left:6px }
 details[open] summary::after { content:"⌃" }
+.track { border-left:2px solid var(--line); padding-left:12px }
+.track summary b { font:600 11px var(--mono); color:var(--mut) }
 .track summary { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
 .track summary small { margin-left:auto; font-size:11px }
-.track ol { margin:4px 0; padding-left:22px; line-height:1.9; white-space:pre-wrap }
+.track ol { margin:6px 0 0; padding-left:22px; line-height:1.9; white-space:pre-wrap }
 .track svg { width:auto; height:22px; max-width:100px; overflow:visible }
 .pulse { transform-origin:center; transform-box:fill-box; animation:pulse 1.2s ease-out infinite }
 @keyframes pulse { from { transform:scale(.7); opacity:.7 } to { transform:scale(2.4); opacity:0 } }
