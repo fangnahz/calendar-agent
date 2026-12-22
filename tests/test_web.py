@@ -466,8 +466,10 @@ def test_creation_confirmation_survives_history_write_failure(server, tmp_path):
         if messages[-1].type == "tool" and messages[-1].name == "create_person":
             return AIMessage(content="核对完毕")
         history = tmp_path / "data/sessions.sqlite3"
-        history.rename(tmp_path / "saved")
-        history.mkdir()
+        # 原子替换，避免记录进度的线程在移走文件后抢先创建空库。
+        broken = tmp_path / "broken"
+        broken.write_bytes(b"not a SQLite database")
+        broken.replace(history)
         return create("小林")
 
     invoke.side_effect = unavailable

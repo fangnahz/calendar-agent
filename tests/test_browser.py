@@ -625,9 +625,10 @@ def test_person_menu_and_editor(desktop):
     create_person.invoke({"name": "李明"})
     open_people(page, client)
     page.locator(".personLink").click()
-    page.locator("#person [name=aliases]").fill("小李，老李")
+    page.locator("#person [name=aliases]").fill("小李，老李, 李工、李老师，小李")
     page.locator("#savePerson").click()
-    expect(page.locator(".personLink")).to_contain_text("小李、老李")
+    expect(page.locator(".personLink")).to_contain_text("小李、老李、李工、李老师")
+    assert client.get("/people").json()[0]["aliases"] == ["小李", "老李", "李工", "李老师"]
     for choice in ("button", "submit"):
         page.locator("#people .more").click()
         page.locator("#options .danger").click()
@@ -689,3 +690,33 @@ def test_self_and_busy_controls(desktop):
     expect(page.locator("#entries")).to_contain_text("我不参加 · 空闲")
     expect(page.locator("#entries .conflict")).to_have_count(0)
     assert client.get("/items/1").json()["people"] == [{"id": 1, "name": "老王"}]
+
+
+def test_alias_tags_keep_drafts_and_remove_individually(desktop):
+    client, page, _ = desktop
+    create_person.invoke({"name": "王知远", "aliases": ["老王", "王工"]})
+    open_people(page, client)
+    page.locator(".personLink").click()
+    field = page.get_by_label("别名", exact=True)
+    field.fill(" 阿远 ")
+    field.press("Enter")
+    expect(field).to_have_value("")
+    expect(page.locator("#aliasTags button")).to_have_count(3)
+    page.get_by_role("button", name="移除别名「老王」").click()
+    expect(field).to_be_focused()
+    field.fill("王工、小王，")
+    expect(page.locator("#aliasTags button")).to_have_count(3)
+    field.evaluate(r"""input => {
+        const clipboardData = new DataTransfer()
+        clipboardData.setData('text/plain', '王老师,阿远、王工\n小王')
+        input.dispatchEvent(new ClipboardEvent('paste', {clipboardData, cancelable:true}))
+    }""")
+    expect(page.locator("#aliasTags button")).to_have_count(4)
+    assert client.get("/people").json()[0]["aliases"] == ["老王", "王工"]
+    field.fill("王总")
+    field.dispatch_event("keydown", {"key": "Enter", "isComposing": True})
+    expect(field).to_have_value("王总")
+    page.locator("#savePerson").click()
+    expect(page.locator("#personInfo")).to_contain_text("已保存")
+    assert client.get("/people").json()[0]["aliases"] == ["王工", "阿远", "小王", "王老师", "王总"]
+    expect(page.locator("#aliasTags button")).to_have_count(5)

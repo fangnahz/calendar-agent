@@ -167,3 +167,51 @@ def test_preserve_search_result_after_delete(run):
                  call("search_schedule"), reply, reply)
     assert answer.count("已删除") == 1 and answer.endswith("目前还剩 1 场评审。")
     assert [i["title"] for i in search_schedule.invoke({})] == ["评审"]
+
+
+def test_create_with_aliases_across_chats(run):
+    run("创建王知远，别名老王", call("create_person", name="王知远", aliases=["老王"]),
+        AIMessage(content=""))
+    run("创建林知夏（小夏）和陈屿",
+        call("create_people", names=["林知夏", "陈屿"], aliases=[["小夏"], []]),
+        AIMessage(content=""))
+    assert json.loads(list_people.invoke({})) == [
+        {"id": 1, "name": "王知远", "aliases": ["老王"]},
+        {"id": 2, "name": "林知夏", "aliases": ["小夏"]},
+        {"id": 3, "name": "陈屿"},
+    ]
+    run("和老王、小夏开会", call("save_schedule", title="开会", start="2027-01-01T12:00",
+                               names=["老王", "小夏"]), AIMessage(content=""))
+    assert [p["id"] for p in search_schedule.invoke({})[0]["people"]] == [1, 2]
+
+
+def test_update_person_keeps_identity_and_other_aliases(run):
+    run("创建王知远，叫老王、王工", call("create_person", name="王知远", aliases=["老王", "王工"]),
+        AIMessage(content="核对完毕"))
+    run("和王工开会", call("save_schedule", title="开会", start="2027-01-01T12:00", names=["王工"]),
+        AIMessage(content="核对完毕"))
+    answer = run("王知远改名王远，老王改叫小王", call("list_people"),
+                 call("update_person", person_id=1, name="王远", add_aliases=["小王"], remove_aliases=["老王"]),
+                 AIMessage(content="核对完毕"))
+    assert "已修改王远（ID 1）" in answer and "王工、小王" in answer
+    assert json.loads(list_people.invoke({})) == [{"id": 1, "name": "王远", "aliases": ["王工", "小王"]}]
+    assert search_schedule.invoke({})[0]["people"][0]["name"] == "王远"
+    run("补个别名阿远", call("list_people"), call("update_person", person_id=1, add_aliases=["阿远"]),
+        AIMessage(content="核对完毕"))
+    assert json.loads(list_people.invoke({}))[0]["aliases"] == ["王工", "小王", "阿远"]
+
+
+def test_aliases_follow_duplicate_names_and_validate_before_writing(run):
+    run("创建两位王明", call("create_people", names=["王明", "王明"], aliases=[["大王"]]))
+    assert json.loads(list_people.invoke({})) == []
+    run("创建大王和小王，都叫王明", call("create_people", names=["王明", "王明"],
+                                   aliases=[["大王"], ["小王"]], allow_duplicates=True),
+        AIMessage(content="核对完毕"))
+    assert [p["aliases"] for p in json.loads(list_people.invoke({}))] == [["大王"], ["小王"]]
+
+
+def test_unverified_person_update_is_blocked(run):
+    run("创建甲", call("create_person", name="甲"), AIMessage(content="核对完毕"))
+    update = call("update_person", person_id=1, name="乙")
+    assert "还没有核实目标人物" in run("改名", update, update)
+    assert json.loads(list_people.invoke({})) == [{"id": 1, "name": "甲"}]

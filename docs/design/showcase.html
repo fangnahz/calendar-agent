@@ -109,7 +109,8 @@ td,th{padding:.5em .2em}
 .metrics dt{font-weight:650}
 section[data-c$="智能体评测"] .split{align-items:start}
 section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
-#tools table{margin:.6em 0;font-size:.9em}
+section:has(#tools){padding:.45em 0}
+#tools table{margin:.45em 0;font-size:.88em}
 #tools th,#tools td{padding:.12em .7em;line-height:1.3}
 #tools tbody th{vertical-align:top;text-align:left}
 #tools code{font-size:.94em;color:var(--ink)}
@@ -145,7 +146,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <g data-key="organize"><path d="M202 236H316"/><text class="label" x="261" y="222">组织</text></g>
 <g data-key="affect"><path d="M560 212H703"/><text class="label" x="634" y="196">查询或修改</text></g>
 <g data-key="attend"><path d="M1060 104V211H955"/><text class="label" x="1100" y="167">参与</text></g>
-<g data-key="identity"><path d="M440 126V58H960"/><text class="label" x="700" y="42">查找、创建或合并人物</text></g>
+<g data-key="identity"><path d="M440 126V58H960"/><text class="label" x="700" y="42">查询、创建、修改或合并人物</text></g>
 </svg></div>
 <div class="note">一次 Action 可以包含多次工具调用，例如先查日程，再查人物。手动改期无需模型调用工具，也会留下回执。</div>
 </section>
@@ -158,6 +159,21 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 </div>
 <div class="note">用稳定 ID 标识事项。时间、地点、参与人都可以单独调整，改期后仍能沿同一 ID 追溯历史。</div>
 <p class="aside">领域设计允许逐步补充属性。当前版本创建日程需要开始时间，尚未支持无时间待办、周期规则和定时提醒。</p>
+</section>
+<section data-c="日程领域模型">
+<small>02　/　Person 与别名</small>
+<h2>换个会话，还能认出「王工」吗？</h2>
+<div class="split">
+<nav class="choices" id="personSteps" aria-label="依次创建人物、补充别名、跨会话查询">
+<button>①　新建王知远，平时叫老王。</button>
+<button>②　给老王再加个别名王工。</button>
+<button>③　新会话里问「王工是谁？」</button>
+</nav>
+<div class="record" aria-live="polite"><code>Person　#13</code><h3>王知远</h3>
+<p id="personAliases"></p><code id="personTools"></code></div>
+</div>
+<div class="note" id="personResult" aria-live="polite"></div>
+<p class="aside">在人物面板中，按回车、逗号或顿号添加别名，点 × 移除，保存后生效。改名和增删别名都保留原有日程关联。</p>
 </section>
 <section data-c="日程领域模型">
 <small>02　/　Person 与参与关系</small>
@@ -283,15 +299,16 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <tr><td><code>compare_schedule</code></td><td>对比已有日程，提供时间图数据</td></tr>
 </tbody>
 <tbody>
-<tr><th scope="rowgroup" rowspan="5">状态变更</th><td><code>create_person</code></td><td>创建一位联系人</td></tr>
-<tr><td><code>create_people</code></td><td>批量创建联系人</td></tr>
+<tr><th scope="rowgroup" rowspan="6">状态变更</th><td><code>create_person</code></td><td>创建一位联系人，可附别名</td></tr>
+<tr><td><code>create_people</code></td><td>批量创建联系人及各自的别名</td></tr>
+<tr><td><code>update_person</code></td><td>查名单后按 ID 改名或增删别名</td></tr>
 <tr><td><code>merge_people</code></td><td>合并两个人物，迁移别名和参与关系</td></tr>
 <tr><td><code>save_schedule</code></td><td>创建或修改日程，支持仅在空闲时保存</td></tr>
 <tr><td><code>delete_schedule</code></td><td>按 ID 删除一条日程</td></tr>
 </tbody>
 </table>
 </div>
-<div class="note">模型根据用户目标组合这 10 个工具。例如，统计共同参会次数可以复用日程检索和人物查询。</div>
+<div class="note">共 11 个工具。给老王追加别名时，先查名单确定 ID，再更新人物。</div>
 </section>
 <section data-c="Agent Loop">
 <small>05　/　决策与约束</small>
@@ -311,7 +328,7 @@ section[data-c$="智能体评测"] .split p{margin-bottom:.72em;font-size:.91em}
 <div class="rows">
 <div><b>「如果改到四点呢？」</b><p>查目标和相关时段，说明 16:30–17:00 的重叠。原安排保持不变。</p></div>
 <div><b>「改到四点。」</b><p>核实目标后保存，两场会议都保留。甘特图标出真实重叠的半小时。</p></div>
-<div><b>「有冲突就别改。」</b><p>模型传入 <code>only_if_free=true</code>，数据库在写入事务内复查冲突，本次改期被拒绝。</p></div>
+<div><b>「有冲突就别改。」</b><p>查到重叠可直接停止。若提交 <code>only_if_free=true</code>，数据库会在事务内复查并拒绝冲突改期。</p></div>
 </div>
 <p>时间区间采用左闭右开。若改到 15:30，评审结束时面试刚好开始，两场可以首尾相接。</p>
 </section>
@@ -503,6 +520,15 @@ function choices(id,select,initial=0){
   })
   group[initial].click()
 }
+choices('personSteps',i=>{
+  $('personAliases').textContent=i?'别名　老王、王工':'别名　老王'
+  $('personTools').textContent=['create_person','list_people → update_person','list_people'][i]
+  $('personResult').textContent=[
+    '创建一条人物记录，把「老王」作为别名一起保存。',
+    '先查名单确定「老王」的 ID，再追加「王工」。如果有两位老王，先问清是哪位。',
+    '王工是王知远，也叫老王。新会话直接查询已保存的名单，无需读取上一段对话。'
+  ][i]
+})
 choices('edits',i=>{
   $('slot').textContent=i===2?'周五　16:00–17:00':'周五　15:00–16:00'
   $('place').textContent=i?'地点　三楼自习室':'地点　未指定'

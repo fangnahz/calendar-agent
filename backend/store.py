@@ -348,11 +348,21 @@ def write(request, action, **args):
                 raise Invalid("操作编号与已保存的内容不一致，请核对记录。")
         if request and (saved := receipt(db, request)):
             return saved
-        if action == "person":
+        if action in ("person", "update_person"):
             previous = None
+            if action == "update_person" and args.get("person_id") is None:
+                raise Invalid("请指定要修改的人物 ID。")
             if args.get("person_id") is not None:
                 previous = next(
                     (p for p in people(db, include_self=True) if p["id"] == args["person_id"]), None)
+                if action == "update_person":
+                    if not previous:
+                        raise Invalid("人物已合并或不存在，请刷新名单。")
+                    remove = {clean(a, "别名") for a in args.pop("remove_aliases")}
+                    add = [clean(a, "别名") for a in args.pop("add_aliases")]
+                    if remove.intersection(add):
+                        raise Invalid("不能同时添加和移除同一别名。")
+                    args["aliases"] = [a for a in previous.get("aliases", []) if a not in remove] + add
                 if previous and args.get("name") is None and args.get("aliases") is not None:
                     args["name"] = previous["name"]
             result = {"person": save_person(db, **args)}
@@ -364,7 +374,9 @@ def write(request, action, **args):
             names = args["names"]
             if not names:
                 raise Invalid("请提供人物姓名")
-            result = {"people": [save_person(db, name) for name in names]}
+            aliases = args.get("aliases", [None] * len(names))
+            result = {"people": [save_person(db, name, aliases=group)
+                                 for name, group in zip(names, aliases, strict=True)]}
         elif action == "delete_items":
             result = {"deleted": [change(db, {}, key, delete=True)["before"] for key in args["ids"]]}
         elif action == "restore_items":

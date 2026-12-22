@@ -9,10 +9,56 @@ const list = $('#people')
 const prefix = 'calendar.form.'
 let people = [], selected, original, revision = 0, locked = false
 const recovering = new Set()
-const dirty = () => !form.hidden && (name.value!==original.name || aliases.value!==original.aliases)
+const tags = $('#aliasTags')
+let aliasList = []
+const aliasesChanged = () => aliasList.length!==original.aliases.length ||
+  aliasList.some((a,i)=>a!==original.aliases[i])
+const dirty = () => !form.hidden && (name.value!==original.name || !!aliases.value.trim() || aliasesChanged())
+
+function showAliases(values) {
+  aliasList = [...new Set(values)]
+  tags.replaceChildren()
+  for (const value of aliasList) {
+    const tag = el('span',value)
+    const remove = button('×',()=>{
+      showAliases(aliasList.filter(a=>a!==value))
+      update()
+      aliases.focus()
+    })
+    remove.setAttribute('aria-label','移除别名「'+value+'」')
+    tag.append(remove)
+    tags.append(tag)
+  }
+}
+function addAliases(all) {
+  const parts = aliases.value.split(/[,，、]/)
+  if (!all && parts.length===1) return
+  aliases.value = all ? '' : parts.pop()
+  showAliases([...aliasList,...parts.map(a=>a.trim()).filter(Boolean)])
+  update()
+}
+aliases.onkeydown = e=>{
+  if (e.key==='Enter' && !e.isComposing && e.keyCode!==229 && !locked) {
+    e.preventDefault()
+    addAliases(true)
+  }
+}
+aliases.onpaste = e=>{
+  if (locked) return
+  e.preventDefault()
+  const text = e.clipboardData.getData('text/plain').replace(/[\r\n]+/g,'，')
+  aliases.setRangeText(text,aliases.selectionStart,aliases.selectionEnd,'end')
+  addAliases(true)
+}
+aliases.oninput = e=>{
+  if (!e.isComposing) addAliases(false)
+}
+aliases.oncompositionend = ()=>addAliases(false)
+
 function update() {
   $('#add').disabled = locked
   for (const node of [name,aliases]) node.readOnly = locked
+  for (const node of tags.querySelectorAll('button')) node.disabled = locked
   $('#cancel').disabled = locked
   $('#savePerson').disabled = locked || !dirty() || (selected!==0 && !name.value.trim())
   info.textContent = locked ? '正在核对保存结果…' : dirty() ? '未保存' : ''
@@ -24,9 +70,10 @@ function edit(person, adding=false) {
   name.required = selected!==0
   name.placeholder = selected===0 ? '未设置姓名' : ''
   $('#personID').textContent = selected!=null ? 'ID '+selected : ''
-  original = {name:person?.name || '', aliases:person?.aliases?.join('，') || ''}
+  original = {name:person?.name || '', aliases:person?.aliases || []}
   name.value = original.name
-  aliases.value = original.aliases
+  aliases.value = ''
+  showAliases(original.aliases)
   update()
   for (const row of list.querySelectorAll('[data-id]')) row.setAttribute('aria-pressed',selected===Number(row.dataset.id))
 }
@@ -143,7 +190,7 @@ function pending(record, resolve) {
               return
             }
             name.value=record.name ?? original.name
-            if (record.aliases) aliases.value=record.aliases.join('，')
+            if (record.aliases) showAliases(record.aliases)
             update()
             node.remove()
           }
@@ -195,11 +242,11 @@ export function dataPanel() {
   form.onsubmit = async e => {
     e.preventDefault()
     if (locked || !dirty() || (selected!==0 && !name.value.trim())) return
+    addAliases(true)
+    if (!dirty()) return
     const body = {id:selected}
     if (name.value!==original.name) body.name=name.value.trim()
-    if (selected==null || aliases.value!==original.aliases) {
-      body.aliases=aliases.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)
-    }
+    if (selected==null || aliasesChanged()) body.aliases=aliasList
     locked=true
     update()
     const result=await submit(body)

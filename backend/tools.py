@@ -1,5 +1,6 @@
 """模型可用的日程工具。所有写入返回已提交的快照。"""
 import json
+from collections import Counter
 from contextvars import ContextVar
 from datetime import datetime, timedelta
 
@@ -18,17 +19,46 @@ def list_people(include_self: bool = False) -> str:
 
 
 @tool
-def create_person(name: str) -> dict:
-    """仅新建一位人物，允许同名。多人请用 create_people。"""
-    return store.write(request_id.get(), "person", name=name)["person"]
+def create_person(name: str, aliases: list[str] | None = None) -> dict:
+    """仅新建一位人物，允许同名。aliases 填用户明确给出的别名。多人请用 create_people。"""
+    return store.write(request_id.get(), "person", name=name, aliases=aliases)["person"]
+
+
+def group_people(names, aliases, allow_duplicates):
+    """按姓名和同名序号对齐别名，重复提议合并到同一个人。"""
+    if aliases is None:
+        aliases = [[] for _ in names]
+    if not isinstance(aliases, list) or len(aliases) != len(names):
+        raise store.Invalid("别名列表须与姓名一一对应，无别名请传空数组。")
+    counts = Counter()
+    grouped = {}
+    for name, nicknames in zip(names, aliases):
+        if not isinstance(nicknames, list) or any(not isinstance(a, str) for a in nicknames):
+            raise store.Invalid("每人的别名须为字符串数组。")
+        name = name.strip()
+        counts[name] += 1
+        key = (name, counts[name] if allow_duplicates else 1)
+        grouped.setdefault(key, []).extend(nicknames)
+    return grouped
 
 
 @tool
-def create_people(names: list[str], allow_duplicates: bool = False) -> dict:
-    """一次创建多位人物。按用户列出的顺序传入完整姓名数组，每人一个元素。仅当用户明确要求创建多位同名者才传 allow_duplicates=true。"""
-    if not allow_duplicates:
-        names = list(dict.fromkeys(n.strip() for n in names))
-    return store.write(request_id.get(), "people", names=names)
+def create_people(names: list[str], allow_duplicates: bool = False,
+                  aliases: list[list[str]] | None = None) -> dict:
+    """一次创建多位人物。aliases 与 names 按顺序一一对应，无别名者填 []。仅明确要求创建多位同名者时传 allow_duplicates=true。"""
+    grouped = group_people(names, aliases, allow_duplicates)
+    return store.write(request_id.get(), "people", names=[name for name, _ in grouped],
+                       aliases=list(grouped.values()))
+
+
+@tool
+def update_person(person_id: int, name: str | None = None, add_aliases: list[str] | None = None,
+                  remove_aliases: list[str] | None = None) -> dict:
+    """先用 list_people 核实 ID，再修改姓名或增删指定别名。仅传需要变更的字段，其他别名保留。"""
+    if name is None and not add_aliases and not remove_aliases:
+        raise store.Invalid("请提供新姓名或要增删的别名。")
+    return store.write(request_id.get(), "update_person", person_id=person_id, name=name,
+                       add_aliases=add_aliases or [], remove_aliases=remove_aliases or [])
 
 
 @tool
@@ -131,18 +161,25 @@ def final_conflicts(results):
     return output[::-1]
 
 
+def person_label(p):
+    label = f"{p['name']}（ID {p['id']}）"
+    return label + ("，别名：" + "、".join(p["aliases"]) if p.get("aliases") else "")
+
+
 def confirmation(result):
     if result.get("action") == "sequence":
         return "\n".join(confirmation(part) for part in final_conflicts(result["results"]))
     if "people" in result:
         people = result["people"]
         return f"已创建 {len(people)} 位人物\n" + "\n".join(
-            f"{p['name']}（ID {p['id']}）" for p in people
+            person_label(p) for p in people
         )
     if "person" in result:
         p = result["person"]
+        if "previous_person" in result:
+            return "已修改" + person_label(p)
         verb = "已合并，保留" if result["action"] == "merge" else "已创建"
-        return f"{verb}{p['name']}（ID {p['id']}）"
+        return verb + person_label(p)
     item = result["item"] or result["before"]
     verb = "已删除" if not result["item"] else "已修改" if result["before"] else "已创建"
     text = f"{verb}「{item['title']}」（日程 ID {item['id']}）"
