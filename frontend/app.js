@@ -27,7 +27,7 @@ function select(s) {
 }
 
 const tools = {
-  availability:'查询空闲时段', search_schedule:'查询日程', preview_schedule:'检查时间冲突', compare_schedule:'比较日程',
+  availability:'查询空闲时段', search_schedule:'查询日程', compare_schedule:'比较日程',
   save_schedule:'保存日程', delete_schedule:'删除日程', history:'查询变更记录',
   list_people:'查询人物', create_person:'添加人物', create_people:'批量添加人物', merge_people:'合并人物'
 }
@@ -61,38 +61,38 @@ function execution(t) {
   return d
 }
 
-function chart(plan,saved) {
+function chart(plan) {
   const node=el('div',null,'chart')
-  node.append(el('b',plan.comparison?'时间比较 · 当前快照':saved?'已保存 · 时间重叠':'假设预览 · 未提交'))
-  const rows=[]
-  if (plan.comparison) {
-    for (const item of plan.comparison) rows.push(['日程',item,''])
-  } else {
-    if (plan.before) rows.push(['原安排',plan.before,''])
-    rows.push([saved?'已安排':'假设',plan.item,saved?'':'proposal'])
-    for (const item of plan.conflicts) rows.push(['重叠',item,'other'])
-  }
+  node.append(el('b',plan.comparison?'时间比较 · 当前快照':'已保存 · 时间冲突'))
+  const rows=plan.comparison || [plan.item,...plan.conflicts]
   const time = value=>new Date(value).getTime()
-  const start=Math.min(...rows.map(([,i])=>time(i.start)))
-  const end=Math.max(...rows.map(([,i])=>time(i.end)))
+  const start=Math.min(...rows.map(i=>time(i.start)))
+  const end=Math.max(...rows.map(i=>time(i.end)))
   const pct=v=>100*v/(end-start)+'%'
-  for (const [label,item,cls] of rows) {
+  const format=s=>s.slice(5).replace('T',' ')
+  const range=(a,b)=>format(a)+' – '+(b.slice(0,10)===a.slice(0,10)?b.slice(11):format(b))
+  for (const item of rows) {
+    const cls=plan.comparison || item===plan.item ? '' : 'other'
+    const label=plan.comparison?'日程':item===plan.item?'已保存':'冲突'
+
     const bar=el('div',null,'bar'), segment=el('i',null,cls)
     const x=time(item.start), y=time(item.end)
-    const format=s=>s.slice(5).replace('T',' ')
-    const range=format(item.start)+' – '+(item.end.slice(0,10)===item.start.slice(0,10)?item.end.slice(11):format(item.end))
-    node.append(el('p',label+' · '+item.title+(item.attending===false?' · 我不参加':'')+(item.busy===false?' · 空闲':'')+'  '+range),bar)
+    node.append(el('p',label+' · '+item.title+(item.attending===false?' · 我不参加':'')+(item.busy===false?' · 空闲':'')+'  '+range(item.start,item.end)),bar)
     Object.assign(segment.style,{left:pct(x-start),width:pct(y-x)})
     bar.append(segment)
     const others = plan.comparison || (item===plan.item ? plan.conflicts : [plan.item])
-    if (item!==plan.before) for (const other of others) {
+    for (const other of others) {
       if (item===other || item.busy===false || other.busy===false) continue
       const a=Math.max(x,time(other.start)), b=Math.min(y,time(other.end))
       if (b<=a) continue
       const stripe=el('i',null,'stripe')
       Object.assign(stripe.style,{left:pct(a-start),width:pct(b-a)})
       bar.append(stripe)
-      if (item!==plan.item && (!plan.comparison || item.id<other.id)) node.append(el('small','重叠 '+(b-a)/60000+' 分钟'))
+      if (item!==plan.item && (!plan.comparison || item.id<other.id)) {
+        const from=x>=time(other.start)?item.start:other.start
+        const to=y<=time(other.end)?item.end:other.end
+        node.append(el('small','重叠 '+(b-a)/60000+' 分钟 · '+range(from,to)))
+      }
     }
   }
   return node
@@ -111,14 +111,16 @@ function content(t) {
     t.answer.split('**').forEach((s,i)=>p.append(i%2?el('strong',s):s))
     article.append(p)
   }
-  if (t.charts && !t.running) for (const data of t.charts) article.append(chart(data,data.action==='schedule'))
+  // 旧消息可能把保存前的预览也放进了 charts。
+  const charts=(t.charts || []).filter(c=>c.comparison || (c.action==='schedule' && c.conflicts?.length))
+  if (!t.running) for (const data of charts) article.append(chart(data))
   if (t.phase==='done' && t.answer && !t.running && !t.lost && !t.warning) {
     const failed=['执行失败','模型未返回答复','未执行'].includes(t.status) || t.status?.includes('未收全')
     if (failed) article.append(el('small',t.status,'incomplete'))
     else if (t.deleted && t.request) {
       article.append(button('撤销删除',()=>{ showSchedule(); restore(t.request) },'chip'))
     } else {
-      const refs=t.charts?.length ? t.charts.flatMap(c=>c.comparison || [c.before || c.item]).filter(i=>i?.id) : t.references
+      const refs=charts.length ? charts.flatMap(c=>c.comparison || [c.item,...c.conflicts]) : t.references
       if (refs?.length) {
         const links=el('div',null,'references')
         const unique=new Map(refs.map(i=>[i.id,i]))

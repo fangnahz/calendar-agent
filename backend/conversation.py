@@ -12,7 +12,7 @@ from langgraph.graph import MessagesState
 
 from backend import journal, store
 from backend.journal import database, dump
-from backend.tools import confirmation, request_id
+from backend.tools import confirmation, final_conflicts, request_id
 from main import WRITES, before_call, build_agent, system_message, write_result
 
 
@@ -155,7 +155,7 @@ class Conversations:
         meta = {"trace": [], "merged": len(attempt.inputs)}
         steps = []
         snapshot = None
-        confirmations = []
+        saved = []
         row_id = None
 
         def record(**fields):
@@ -238,11 +238,12 @@ class Conversations:
                                 meta["deleted"] = True
                             meta["saved"] = True
                             result = write_result(value)
-                            confirmations.append(confirmation(result))
-                            meta["trace"].append(["result", confirmations[-1]])
-                            if result.get("conflicts"):
-                                meta.setdefault("charts", []).append(result)
-                            record(step=f"{tool} {confirmations[-1]}")
+                            saved.append(result)
+                            text = confirmation(result)
+                            meta["trace"].append(["result", text])
+                            if tool in ("save_schedule", "delete_schedule"):
+                                meta["charts"] = [r for r in final_conflicts(saved) if r.get("conflicts")]
+                            record(step=f"{tool} {text}")
                         else:
                             snapshot = value.text
                             if tool == "availability":
@@ -250,9 +251,6 @@ class Conversations:
                             elif tool == "compare_schedule":
                                 meta.setdefault("charts", []).append(payload)
                                 summary = f"时间比较 · {len(payload['comparison'])} 项"
-                            elif tool == "preview_schedule":
-                                meta.setdefault("charts", []).append(payload)
-                                summary = f"假设预览 · {len(payload['conflicts'])} 项重叠"
                             else:
                                 unit = "人" if tool == "list_people" else "项"
                                 summary = f"{tool} 返回 {len(payload)} {unit}"
@@ -289,7 +287,7 @@ class Conversations:
                         result = store.request_result(db, key)
                 except (OSError, sqlite3.Error):
                     result = None
-                confirmed = confirmation(result) if result else "\n".join(confirmations)
+                confirmed = confirmation(result or {"action": "sequence", "results": saved})
                 if confirmed:
                     meta.update(saved=True, status="已保存 · 答复未收全")
                     record(answer=confirmed + "\n执行中断，请核对剩余要求。")

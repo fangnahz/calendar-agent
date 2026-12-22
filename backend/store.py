@@ -218,7 +218,7 @@ def schedule(db, start=None, end=None, item_id=None):
     return items
 
 
-def change(db, fields, item_id=None, *, preview=False, delete=False, keep_duration=True, only_if_free=False):
+def change(db, fields, item_id=None, *, delete=False, keep_duration=True, only_if_free=False):
     before = None
     if item_id is not None:
         found = schedule(db, item_id=item_id)
@@ -275,17 +275,16 @@ def change(db, fields, item_id=None, *, preview=False, delete=False, keep_durati
         conflicts = [other for other in schedule(db, start, end) if other["id"] != item_id and other["busy"]]
     if only_if_free and conflicts:
         raise Invalid("时间与" + "、".join(f"「{c['title']}」" for c in conflicts) + "重叠，未保存。")
-    if not preview:
-        if before == item:
-            raise Invalid("日程已是这个安排，无需修改。")
-        params = (item["title"], start, end, item["location"].strip(), item["busy"])
-        if item_id is None:
-            item_id = db.execute("INSERT INTO item(title,start,end,location,busy) VALUES (?,?,?,?,?)", params).lastrowid
-        else:
-            db.execute("UPDATE item SET title=?,start=?,end=?,location=?,busy=? WHERE id=?", (*params, item_id))
-            db.execute("DELETE FROM participant WHERE item=?", (item_id,))
-        save_participants(db, item_id, item["attending"], [p["id"] for p in item["people"]])
-        item = schedule(db, item_id=item_id)[0]
+    if before == item:
+        raise Invalid("日程已是这个安排，无需修改。")
+    params = (item["title"], start, end, item["location"].strip(), item["busy"])
+    if item_id is None:
+        item_id = db.execute("INSERT INTO item(title,start,end,location,busy) VALUES (?,?,?,?,?)", params).lastrowid
+    else:
+        db.execute("UPDATE item SET title=?,start=?,end=?,location=?,busy=? WHERE id=?", (*params, item_id))
+        db.execute("DELETE FROM participant WHERE item=?", (item_id,))
+    save_participants(db, item_id, item["attending"], [p["id"] for p in item["people"]])
+    item = schedule(db, item_id=item_id)[0]
     return {"before": before, "item": item, "conflicts": conflicts}
 
 

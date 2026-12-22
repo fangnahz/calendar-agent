@@ -137,7 +137,7 @@ def call(name, **args):
     return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": "call"}])
 
 
-def test_week_preview_focus_and_history(desktop):
+def test_week_saved_conflict_focus_and_history(desktop):
     client, page, invoke = desktop
     date_key = str(date.today())
     create_person.invoke({"name": "王明"})
@@ -145,8 +145,9 @@ def test_week_preview_focus_and_history(desktop):
     save_schedule.invoke(dict(title="面试", start=date_key+"T16:30"))
     save_schedule.invoke(dict(title="培训", start=date_key+"T16:45"))
     invoke.side_effect = [
-        call("preview_schedule", item_id=1, start=date_key+"T16:00"), AIMessage(content="重叠半小时"),
-        call("preview_schedule", item_id=1, start=date_key+"T15:30"), AIMessage(content="不冲突"),
+        call("search_schedule"), AIMessage(content="会与面试重叠半小时。"),
+        call("search_schedule", item_id=1), call("save_schedule", item_id=1, start=date_key+"T16:00"),
+        AIMessage(content="核对完毕"),
         call("search_schedule", item_id=1), call("save_schedule", item_id=1, start=date_key+"T15:30"),
         AIMessage(content="核对完毕"),
     ]
@@ -159,13 +160,21 @@ def test_week_preview_focus_and_history(desktop):
     expect(page.locator("#days")).to_be_visible()
     page.locator("#monthTitle").click()
     send(page, "评审如果改到四点？")
-    expect(page.locator(".chart")).to_contain_text("重叠 30 分钟")
-    page.locator(".event").filter(has_text="面试").click()
-    send(page, "那三点半呢？")
-    expect(page.locator(".chart")).to_have_count(2)
+    expect(page.locator("article > p")).to_contain_text("会与面试重叠半小时")
+    expect(page.locator(".chart")).to_have_count(0)
     expect(page.locator(".event").filter(has_text="评审")).to_contain_text("15:00")
-    before = page.locator(".chart").all_text_contents()
-    send(page, "确定推迟半小时")
+    page.locator(".event").filter(has_text="面试").click()
+    send(page, "把评审改到四点")
+    chart = page.locator(".chart")
+    expect(chart).to_contain_text("已保存 · 时间冲突")
+    expect(chart.locator(".bar")).to_have_count(3)
+    expect(chart.locator(".stripe")).to_have_count(4)
+    expect(chart).to_contain_text("重叠 30 分钟 · "+date_key[5:]+" 16:30 – 17:00")
+    expect(chart).to_contain_text("重叠 15 分钟")
+    expect(chart).not_to_contain_text("原安排")
+    assert client.get("/items/1").json()["start"] == date_key+"T16:00"
+    before = chart.all_text_contents()
+    send(page, "把评审改到三点半")
     expect(page.locator(".event").filter(has_text="评审")).to_contain_text("15:30")
     expect(page.locator("#editor [name=title]")).to_have_value("面试")
     assert not any("面试" in m.text for m in invoke.call_args.args[0] if m.type == "human")
@@ -174,7 +183,7 @@ def test_week_preview_focus_and_history(desktop):
     expect(page.locator("#itemInfo")).to_contain_text("已保存")
     page.reload()
     expect(page.locator(".event").filter(has_text="产品面试")).to_be_visible()
-    expect(page.locator(".chart")).to_have_count(2)
+    expect(page.locator(".chart")).to_have_count(1)
     assert page.locator(".chart").all_text_contents() == before
     assert len(client.get("/items", params={"start": date_key, "end": str(date.today()+timedelta(days=1))}).json()) == 3
     page.locator("#settings").click()
@@ -515,6 +524,30 @@ def test_panels_reopen_at_default_width(desktop):
     page.locator("#openData").click()
     page.locator("#collapse").click()
     assert widths() == (left, right)
+
+
+def test_chat_creation_and_legacy_preview(desktop):
+    client, page, invoke = desktop
+    start = str(date.today())+"T09:00"
+    invoke.side_effect = [
+        call("save_schedule", title="评审", start=start), AIMessage(content="核对完毕"),
+        call("save_schedule", title="晨会", start=start), AIMessage(content="核对完毕"),
+    ]
+    page.goto(str(client.base_url))
+    send(page, "今天九点评审")
+    expect(page.locator(".references button")).to_contain_text("评审")
+    sessions = client.get("/sessions").json()
+    turn = next(iter(sessions.values()))[0]
+    assert not turn.get("charts")
+    turn["charts"] = [{"item": {"title": "评审", "start": start}, "before": None, "conflicts": []}]
+    page.route("**/sessions", lambda route: route.fulfill(json=sessions), times=1)
+    page.reload()
+    expect(page.locator(".references button")).to_contain_text("评审")
+    expect(page.locator(".chart")).to_have_count(0)
+    send(page, "今天九点再安排晨会")
+    expect(page.locator(".chart")).to_contain_text("重叠 60 分钟")
+    expect(page.locator(".chart .bar")).to_have_count(2)
+    assert client.get("/items/2").json()["start"] == start
 
 
 def test_chat_links_and_calendar_references(desktop):

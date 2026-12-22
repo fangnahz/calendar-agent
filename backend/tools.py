@@ -81,29 +81,12 @@ def compare_schedule(item_ids: list[int]) -> dict:
 
 
 @tool
-def preview_schedule(start: str, item_id: int | None = None, end: str | None = None,
-                     title: str | None = None, attending: bool | None = None, busy: bool | None = None) -> dict:
-    """只读推演新时间并检查重叠。已有日程传 ID 保持时长，新增假设可给标题。"""
-    fields = {"start": start}
-    if attending is not None:
-        fields["attending"] = attending
-    if busy is not None:
-        fields["busy"] = busy
-    if end:
-        fields["end"] = end
-    if not item_id:
-        fields["title"] = title or "假设安排"
-    with store.database() as db:
-        return store.change(db, fields, item_id, preview=True)
-
-
-@tool
 def save_schedule(item_id: int | None = None, title: str | None = None, start: str | None = None,
                   end: str | None = None, location: str | None = None,
                   person_ids: list[int] | None = None, names: list[str] | None = None,
                   attending: bool | None = None, busy: bool | None = None,
                   only_if_free: bool = False) -> dict:
-    """实际创建或修改一项。创建给标题和开始时间；修改传日程 ID 和变化字段。其他参与人传完整 ID 列表或姓名，空数组清空其他人。attending 表示本人参与，busy 表示占用本人时间。用户要求无冲突才执行时传 only_if_free=true。"""
+    """实际创建或修改一项。创建给标题和开始时间；修改传日程 ID 和变化字段。其他参与人传完整 ID 列表或姓名，空数组清空其他人。attending 表示本人参与，busy 表示占用本人时间。默认直接保存，返回真实冲突。仅用户明确要求无冲突才执行时传 only_if_free=true。"""
     fields = {k: v for k, v in locals().items() if k not in ("item_id", "only_if_free") and v is not None}
     if not fields:
         raise store.Invalid("请说明要修改什么。")
@@ -132,9 +115,25 @@ def history(item_id: int | None = None) -> list:
         return actions
 
 
+def final_conflicts(results):
+    """同轮后续改期或删除会使早先的冲突失效。保留原始回执，只修正展示。"""
+    changed = set()
+    output = []
+    for result in reversed(results):
+        item = result.get("item") or result.get("before")
+        if item:
+            if result.get("conflicts"):
+                conflicts = [] if item["id"] in changed else [
+                    c for c in result["conflicts"] if c["id"] not in changed]
+                result = {**result, "conflicts": conflicts}
+            changed.add(item["id"])
+        output.append(result)
+    return output[::-1]
+
+
 def confirmation(result):
     if result.get("action") == "sequence":
-        return "\n".join(confirmation(part) for part in result["results"])
+        return "\n".join(confirmation(part) for part in final_conflicts(result["results"]))
     if "people" in result:
         people = result["people"]
         return f"已创建 {len(people)} 位人物\n" + "\n".join(

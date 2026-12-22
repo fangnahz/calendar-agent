@@ -2,7 +2,7 @@ import pytest
 
 from backend import store
 from backend.tools import (compare_schedule, create_person, delete_schedule, history, list_people, merge_people,
-                           preview_schedule, request_id, save_schedule, search_schedule)
+                           request_id, save_schedule, search_schedule)
 
 
 @pytest.fixture(autouse=True)
@@ -10,7 +10,7 @@ def workspace(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
 
 
-def test_cross_midnight_preview_and_changes():
+def test_cross_midnight_conflict_and_changes():
     token = request_id.set("create")
     try:
         review = save_schedule.invoke(dict(title="评审", start="2026-09-04T23:30", location="A"))
@@ -24,12 +24,11 @@ def test_cross_midnight_preview_and_changes():
         compare_schedule.invoke({"item_ids": [1, 3]})
     assert len(search_schedule.invoke(dict(start="2026-09-05", end="2026-09-06"))) == 2
     args = dict(item_id=1, start="2026-09-05T00:00")
-    preview = preview_schedule.invoke(args)
-    assert preview["conflicts"] == [other["item"]]
+    assert search_schedule.invoke(dict(start=args["start"], end="2026-09-05T01:00")) == [review["item"], other["item"]]
     assert search_schedule.invoke({"item_id": 1}) == [review["item"]]
     result = save_schedule.invoke(args)
     assert result["item"]["location"] == "A"
-    assert result["conflicts"] == preview["conflicts"]
+    assert result["conflicts"] == [other["item"]]
     assert history.invoke({"item_id": 1})[0]["item"] == review["item"]
     assert delete_schedule.invoke({"item_id": 1})["before"] == result["item"]
     assert search_schedule.invoke({}) == [other["item"]]
@@ -92,8 +91,6 @@ def test_profile_and_personal_availability():
     assert first["attending"] and first["busy"]
     second = save_schedule.invoke(dict(title="代记", start=start, attending=False))
     assert not second["conflicts"] and not second["item"]["busy"]
-    assert not preview_schedule.invoke(dict(start=start, item_id=2))["conflicts"]
-    assert preview_schedule.invoke(dict(start=start, item_id=2, busy=True))["conflicts"] == [first]
     assert save_schedule.invoke(dict(item_id=2, busy=True))["conflicts"] == [first]
     assert search_schedule.invoke(dict(attending=False, busy=True))[0]["id"] == 2
     assert not save_schedule.invoke(dict(item_id=1, busy=False))["conflicts"]
@@ -174,13 +171,12 @@ def test_conflict_boundaries(start, end, overlap):
     review = save_schedule.invoke(dict(title="评审", start=day+"15:00"))["item"]
     args = dict(title="讨论", start=day+start, end=day+end)
     expected = [review] if overlap else []
-    assert preview_schedule.invoke(args)["conflicts"] == expected
     assert save_schedule.invoke(args)["conflicts"] == expected
 
 
 def test_conditional_save_checks_latest_availability():
     args = dict(title="读书", start="2026-09-05T14:00")
-    assert not preview_schedule.invoke(args)["conflicts"]
+    assert not search_schedule.invoke(dict(start=args["start"], end="2026-09-05T15:00"))
     other = save_schedule.invoke(dict(title="临时会", start="2026-09-05T14:30"))["item"]
     with pytest.raises(store.Invalid, match="临时会"):
         save_schedule.invoke(dict(args, only_if_free=True))

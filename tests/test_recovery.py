@@ -366,3 +366,21 @@ def test_stream_failure_with_session_store_unavailable(model, monkeypatch):
     frames = list(conversation.Conversations(model).send("s", "k", "创建甲乙"))
     assert "已创建甲" in frames[-1]["answer"] and "已创建乙" in frames[-1]["answer"]
     assert "执行中断" in frames[-1]["answer"] and "历史保存失败" in frames[-1]["warning"]
+
+
+def test_bulk_reschedule_drops_intermediate_conflict(model):
+    from test_loop import call
+    for name, hour in [("晨会", "09"), ("评审", "10")]:
+        store.write(str(uuid4()), "schedule", fields={"title": name, "start": f"2027-01-01T{hour}:00"})
+    model.bind_tools.return_value.invoke.side_effect = [
+        call("search_schedule"),
+        call("save_schedule", item_id=1, start="2027-01-01T09:30"),
+        call("save_schedule", item_id=2, start="2027-01-01T10:30"),
+        AIMessage(content="核对完毕"),
+    ]
+    with running_client(model) as client:
+        frame = chat(client, str(uuid4()), "晨会和评审都推迟半小时")
+        assert frame["answer"].count("已修改") == 2
+        assert "重叠" not in frame["answer"]
+        assert not frame["meta"]["charts"]
+        assert any("重叠" in text for kind, text in frame["meta"]["trace"] if kind == "result")
