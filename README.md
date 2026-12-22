@@ -2,9 +2,9 @@
 
 一个用中文管理个人日程的 Toy Project。我想试试，给大模型一组日程工具，它能不能听懂「如果改到四点呢？」和「就改到四点吧」之间的区别。
 
-**[打开交互式项目导览 ↗](https://github.com/fangnahz/calendar-agent/raw/refs/heads/main/docs/design/showcase.html)**　·　[快速启动](#本地运行)　·　[三分钟演示](#三分钟演示)　·　[设计记录](docs/design/DESIGN.md)
+**[在线浏览交互式项目导览 ↗](https://fangnahz.github.io/calendar-agent/design/showcase.html)**　·　[离线 HTML](docs/design/showcase.html)　·　[快速启动](#本地运行)　·　[三分钟演示](#三分钟演示)　·　[设计记录](docs/design/DESIGN.md)
 
-导览是一个独立的 HTML 文件。下载后用浏览器打开，按左右方向键翻页，或从目录跳转。无需安装依赖或配置模型，就能查看知识图谱、切换改期方案、跟踪工具调用流程。
+无需安装依赖或配置模型。用左右方向键翻页，或从目录跳转，试着切换改期方案、查看知识图谱中的检索路径。想离线阅读，可以在 GitHub 文件页点击「Download raw file」，再用浏览器打开。
 
 ## 先看一次改期
 
