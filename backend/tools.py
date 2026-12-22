@@ -12,6 +12,28 @@ request_id: ContextVar[str | store.Operation | None] = ContextVar("request_id", 
 
 
 @tool
+def recall_memory(person_id: int) -> dict:
+    """按当前人物 ID 读取有效记忆，0 为本人。新增、更正、遗忘前先读取。"""
+    with store.database() as db:
+        if not any(p["id"] == person_id for p in store.people(db, include_self=True)):
+            raise store.Invalid("请先核实有效人物 ID。")
+        rows = store.memories(db, person_id)
+        return {"person_id": person_id, "memories": [{"id": r["id"], "content": r["content"]} for r in rows]}
+
+
+@tool
+def remember(person_id: int, content: str, replaces_id: int | None = None) -> dict:
+    """记录该人物的一条长期事实或偏好，最多 500 字。明确更正时用 replaces_id 指向旧记忆。"""
+    return store.write(request_id.get(), "remember", person_id=person_id, content=content, memory_id=replaces_id)
+
+
+@tool
+def forget(person_id: int, memory_id: int) -> dict:
+    """仅在用户明确要求遗忘时删除该人物指定记忆及其旧版本。"""
+    return store.write(request_id.get(), "forget", person_id=person_id, memory_id=memory_id)
+
+
+@tool
 def list_people(include_self: bool = False) -> str:
     """读取联系人及 ID、别名。include_self=true 时首项为本人资料。"""
     with store.database() as db:
@@ -169,6 +191,9 @@ def person_label(p):
 def confirmation(result):
     if result.get("action") == "sequence":
         return "\n".join(confirmation(part) for part in final_conflicts(result["results"]))
+    if "memory_id" in result:
+        verb = "已遗忘" if result["action"] == "forget" else "已更正" if result.get("replaces") else "已记住"
+        return f"{verb}一条长期记忆（人物 ID {result['person_id']}，记忆 ID {result['memory_id']}）"
     if "people" in result:
         people = result["people"]
         return f"已创建 {len(people)} 位人物\n" + "\n".join(

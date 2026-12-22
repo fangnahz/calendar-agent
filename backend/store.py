@@ -1,4 +1,5 @@
 """本机日程与人物。时间按服务端当地时间保存，精度到分钟。"""
+import hashlib
 import json
 import sqlite3
 from contextlib import closing, contextmanager
@@ -67,6 +68,12 @@ def database(*, write=False):
                 if "attending" in columns:
                     db.execute("ALTER TABLE item DROP COLUMN attending")
                 db.execute("DROP TABLE IF EXISTS profile")
+            db.execute("""CREATE TABLE IF NOT EXISTS memory(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL REFERENCES person,
+                content TEXT NOT NULL, source_request TEXT, replaces INTEGER REFERENCES memory(id),
+                created_at TEXT DEFAULT (datetime('now','localtime')), invalidated_at TEXT)""")
+            db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS active_memory
+                          ON memory(person_id,content) WHERE invalidated_at IS NULL""")
             db.execute("""CREATE TABLE IF NOT EXISTS receipt(
                 request TEXT PRIMARY KEY, action TEXT NOT NULL, result TEXT NOT NULL,
                 saved TEXT DEFAULT (datetime('now','localtime')))""")
@@ -162,6 +169,7 @@ def delete_person(db, person_id):
     db.execute("INSERT INTO deleted_person VALUES (?)", (person_id,))
     db.execute("DELETE FROM alias WHERE person=?", (person_id,))
     db.execute("DELETE FROM participant WHERE person=?", (person_id,))
+    db.execute("DELETE FROM memory WHERE person_id=?", (person_id,))
     return {"deleted_person": person}
 
 
@@ -178,8 +186,49 @@ def merge_people(db, first, second):
     db.execute("INSERT OR IGNORE INTO participant SELECT item,? FROM participant WHERE person=?", (keep, old))
     db.execute("DELETE FROM participant WHERE person=?", (old,))
     db.execute("DELETE FROM alias WHERE person=?", (old,))
+    existing = {m["content"] for m in memories(db, keep)}
+    for row in memories(db, old):
+        if row["content"] in existing:
+            purge_memory(db, row["id"])
+    db.execute("UPDATE memory SET person_id=? WHERE person_id=?", (keep, old))
     aliases = [*a.get("aliases", []), b["name"], *b.get("aliases", [])]
     return save_person(db, a["name"], keep, aliases)
+
+
+def memories(db, person_id=None, limit=-1):
+    if not has_table(db, "memory"):
+        return []
+    return [dict(r) for r in db.execute("""SELECT id,person_id,content,created_at,source_request
+        FROM memory WHERE invalidated_at IS NULL AND (? IS NULL OR person_id=?) ORDER BY id DESC LIMIT ?""",
+        (person_id, person_id, limit))]
+
+
+def purge_memory(db, memory_id):
+    db.execute("""WITH RECURSIVE versions(id) AS (
+        SELECT ? UNION ALL SELECT m.replaces FROM memory m JOIN versions v ON m.id=v.id
+        WHERE m.replaces IS NOT NULL)
+        DELETE FROM memory WHERE id IN versions""", (memory_id,))
+
+
+def change_memory(db, action, source, person_id, memory_id=None, content=None):
+    if not any(p["id"] == person_id for p in people(db, include_self=True)):
+        raise Invalid("人物已合并或不存在，请重新核实名单。")
+    if memory_id is not None or action == "forget":
+        if not db.execute("""UPDATE memory SET invalidated_at=datetime('now','localtime')
+                WHERE id=? AND person_id=? AND invalidated_at IS NULL""", (memory_id, person_id)).rowcount:
+            raise Invalid("该人物的记忆已变化或不存在，请重新读取。")
+    if action == "forget":
+        purge_memory(db, memory_id)
+        return {"person_id": person_id, "memory_id": memory_id}
+    content = clean(content, "记忆")
+    if len(content) > 500:
+        raise Invalid("请将单条记忆精简至 500 字以内。")
+    if db.execute("SELECT 1 FROM memory WHERE person_id=? AND content=? AND invalidated_at IS NULL",
+                  (person_id, content)).fetchone():
+        raise Invalid("这条记忆已经存在，无需重复记录。")
+    key = db.execute("""INSERT INTO memory(person_id,content,source_request,replaces) VALUES (?,?,?,?)""",
+                     (person_id, content, source, memory_id)).lastrowid
+    return {"person_id": person_id, "memory_id": key, "replaces": memory_id}
 
 
 def minute(value):
@@ -336,13 +385,20 @@ def restore_items(db, deletion):
     return {"restored": restored}
 
 
+def submission_payload(action, args):
+    # 避免在幂等校验凭据中再存一份记忆正文。
+    if action == "remember":
+        return [action, {**args, "content": hashlib.sha256(args["content"].encode()).hexdigest()}]
+    return [action, args]
+
+
 def write(request, action, **args):
     with database(write=True) as db:
         assert db is not None
         op = request if isinstance(request, Operation) else None
         if op:
             request = op.key
-            payload = json.dumps([action, args], ensure_ascii=False, sort_keys=True)
+            payload = json.dumps(submission_payload(action, args), ensure_ascii=False, sort_keys=True)
             previous_op = db.execute("SELECT payload FROM operation WHERE key=?", (request,)).fetchone()
             if previous_op and previous_op["payload"] != payload:
                 raise Invalid("操作编号与已保存的内容不一致，请核对记录。")
@@ -368,6 +424,8 @@ def write(request, action, **args):
             result = {"person": save_person(db, **args)}
             if previous:
                 result["previous_person"] = previous
+        elif action in ("remember", "forget"):
+            result = change_memory(db, action, op.request if op else None, **args)
         elif action == "delete_person":
             result = delete_person(db, **args)
         elif action == "people":

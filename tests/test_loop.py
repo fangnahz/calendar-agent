@@ -227,3 +227,15 @@ def test_sql_analysis_requires_real_candidate_before_change(run):
                  call("search_schedule", item_id=1), call("save_schedule", item_id=1, start="2027-01-01T13:00"),
                  AIMessage(content="核对完毕"))
     assert "已修改" in answer and search_schedule.invoke({})[0]["end"] == "2027-01-01T14:00"
+
+
+def test_memory_requires_fresh_recall_and_confirms_real_writes(run):
+    write = call("remember", person_id=0, content="偏好下午")
+    assert "核实" in run("记住偏好", write, write)
+    assert "已记住" in run("记住偏好", call("recall_memory", person_id=0), write, AIMessage(content="核对完毕"))
+    assert "偏好下午" in system_message().text
+    assert "已更正" in run("改为上午", call("recall_memory", person_id=0),
+                         call("remember", person_id=0, content="偏好上午", replaces_id=1), AIMessage(content="核对完毕"))
+    assert "已遗忘" in run("忘掉偏好", call("recall_memory", person_id=0),
+                         call("forget", person_id=0, memory_id=2), AIMessage(content="核对完毕"))
+    assert "偏好上午" not in system_message().text

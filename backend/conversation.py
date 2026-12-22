@@ -245,9 +245,11 @@ class Conversations:
                                 meta["charts"] = [r for r in final_conflicts(saved) if r.get("conflicts")]
                             record(step=f"{tool} {text}")
                         else:
-                            if tool != "query_database":
+                            if tool not in ("query_database", "recall_memory"):
                                 snapshot = value.text
-                            if tool == "query_database":
+                            if tool == "recall_memory":
+                                summary = f"读取记忆 · {len(payload['memories'])} 条"
+                            elif tool == "query_database":
                                 summary = f"只读查询 · {len(payload['rows'])} 行" + ("（已截断）" if payload["truncated"] else "")
                             elif tool == "availability":
                                 summary = f"空闲 {len(payload['free'])} 段 · 忙碌 {payload['busy_minutes']} 分钟"
