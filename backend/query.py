@@ -13,6 +13,7 @@ people(id,name,is_self) 仅有效人物，本人 ID 0。按 ID 分组，不能�
 person_aliases(person_id,alias) 每个别名一行。
 events(id,title,start_at,end_at,location,attending,busy) 本地 YYYY-MM-DDTHH:MM，时间相交用 start_at < 终点 AND end_at > 起点。
 event_participants(event_id,person_id) 每人每场一行，含参加的本人。共同参会要筛 events.attending=1 且对方 person_id<>0。布尔值为 0/1。
+event_history(operation_id,event_id,action,saved_at,source,title,old_start,old_end,new_start,new_end) 每次提交每个日程一行。action 为 create/update/delete/restore，改期只数 update 且 old_start<>new_start，批量操作共用 operation_id。按操作顺序看 operation_id。
 返回 columns、rows 和 truncated。截断时缩小范围或聚合，不能当作全部结果。SQL 结果不能直接授权写入，改删前仍须 search_schedule 按 ID 核实。"""
 
 FUNCTIONS = set("""abs avg coalesce count date datetime dense_rank first_value group_concat
@@ -22,12 +23,31 @@ FUNCTIONS = set("""abs avg coalesce count date datetime dense_rank first_value g
 
 def snapshot(db, source):
     db.executescript("""
+        CREATE TABLE event_history(operation_id INTEGER, event_id INTEGER, action TEXT, saved_at TEXT,
+            source TEXT, title TEXT, old_start TEXT, old_end TEXT, new_start TEXT, new_end TEXT);
         CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT, is_self INTEGER);
         CREATE TABLE person_aliases(person_id INTEGER, alias TEXT);
         CREATE TABLE events(id INTEGER PRIMARY KEY, title TEXT, start_at TEXT, end_at TEXT,
                             location TEXT, attending INTEGER, busy INTEGER);
         CREATE TABLE event_participants(event_id INTEGER, person_id INTEGER, PRIMARY KEY(event_id,person_id));
     """)
+    if store.has_table(source, "receipt"):
+        for row in source.execute("""SELECT rowid,saved,result FROM receipt
+                WHERE action IN ('schedule','delete','delete_items','restore_items')"""):
+            result = json.loads(row["result"])
+            before, after = result.get("before"), result.get("item")
+            if "deleted" in result:
+                changes = [("delete", item, None) for item in result["deleted"]]
+            elif "restored" in result:
+                changes = [("restore", None, item) for item in result["restored"]]
+            else:
+                action = "delete" if not after else "update" if before else "create"
+                changes = [(action, before, after)]
+            for action, old, new in changes:
+                item = new or old
+                db.execute("INSERT INTO event_history VALUES (?,?,?,?,?,?,?,?,?,?)", (
+                    row["rowid"], item["id"], action, row["saved"], result.get("source"), item["title"],
+                    (old or {}).get("start"), (old or {}).get("end"), (new or {}).get("start"), (new or {}).get("end")))
     for p in store.people(source, include_self=True):
         db.execute("INSERT INTO people VALUES (?,?,?)", (p["id"], p["name"], p["id"] == store.SELF_ID))
         db.executemany("INSERT INTO person_aliases VALUES (?,?)", [(p["id"], a) for a in p.get("aliases", [])])
@@ -42,7 +62,7 @@ def snapshot(db, source):
 def authorize(action, table, column, database, source):
     if action == sqlite3.SQLITE_SELECT or (action == sqlite3.SQLITE_READ and database is None and column == ""):
         return sqlite3.SQLITE_OK
-    if action == sqlite3.SQLITE_READ and table in {"people", "person_aliases", "events", "event_participants"}:
+    if action == sqlite3.SQLITE_READ and table in {"people", "person_aliases", "events", "event_participants", "event_history"}:
         return sqlite3.SQLITE_OK
     if action == sqlite3.SQLITE_FUNCTION and column in FUNCTIONS:
         return sqlite3.SQLITE_OK

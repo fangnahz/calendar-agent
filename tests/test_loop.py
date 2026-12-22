@@ -215,3 +215,15 @@ def test_unverified_person_update_is_blocked(run):
     update = call("update_person", person_id=1, name="乙")
     assert "还没有核实目标人物" in run("改名", update, update)
     assert json.loads(list_people.invoke({})) == [{"id": 1, "name": "甲"}]
+
+
+def test_sql_analysis_requires_real_candidate_before_change(run):
+    run("创建日程", call("save_schedule", title="评审", start="2027-01-01T12:00"), AIMessage(content="核对完毕"))
+    blocked = run("删掉第一场", call("query_database", sql="SELECT 1 AS id"),
+                  call("delete_schedule", item_id=1), call("delete_schedule", item_id=1))
+    assert "核实" in blocked and len(search_schedule.invoke({})) == 1
+    answer = run("第一场推迟一小时", call("query_database", sql="SELECT missing FROM events"),
+                 call("query_database", sql="SELECT id FROM events ORDER BY start_at LIMIT 1"),
+                 call("search_schedule", item_id=1), call("save_schedule", item_id=1, start="2027-01-01T13:00"),
+                 AIMessage(content="核对完毕"))
+    assert "已修改" in answer and search_schedule.invoke({})[0]["end"] == "2027-01-01T14:00"

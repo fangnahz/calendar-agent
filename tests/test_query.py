@@ -47,3 +47,29 @@ def test_bounded_results():
 def test_query_timeout():
     with pytest.raises(store.Invalid, match="interrupted"):
         query("WITH t AS (SELECT 1 UNION ALL SELECT 2) SELECT count(*) FROM " + ",".join(f"t a{i}" for i in range(32)))
+
+
+def test_history_counts_committed_changes_once():
+    for n in (1, 2):
+        store.write(str(n), "schedule", fields=dict(title="例会", start=f"2026-0{n}-01T09:00"))
+    store.write(store.Operation("move", 1), "schedule", item_id=1, fields={"start": "2026-01-01T10:00"})
+    store.write("rename", "schedule", item_id=1, fields={"title": "评审"})
+    store.write("batch", "delete_items", ids=[1, 2])
+    store.write("undo", "restore_items", deletion="batch")
+    store.write("remove", "delete", fields={}, item_id=2, delete=True)
+    assert query("""SELECT event_id,source,old_end,new_end FROM event_history
+        WHERE action='update' AND old_start<>new_start""")["rows"] == [
+            [1, "agent", "2026-01-01T10:00", "2026-01-01T11:00"]]
+    assert query("""SELECT action,count(*),count(distinct operation_id) FROM event_history
+        GROUP BY action ORDER BY action""")["rows"] == [
+            ["create", 2, 2], ["delete", 3, 2], ["restore", 2, 1], ["update", 2, 2]]
+
+
+def test_monthly_trend():
+    store.write(None, "person", name="甲")
+    for n, month in enumerate([1, 1, 1, 2, 2, 3]):
+        store.write(None, "schedule", fields=dict(title="例会", start=f"2026-0{month}-0{n+1}T09:00", person_ids=[1]))
+    assert query("""WITH counts AS (SELECT person_id,substr(start_at,1,7) month,count(*) n
+        FROM event_participants JOIN events ON event_id=events.id WHERE attending AND person_id<>0
+        GROUP BY person_id,month) SELECT month,n,n-lag(n) OVER (PARTITION BY person_id ORDER BY month)
+        FROM counts ORDER BY month""")["rows"] == [["2026-01", 3, None], ["2026-02", 2, -1], ["2026-03", 1, -1]]
