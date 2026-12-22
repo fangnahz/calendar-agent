@@ -539,10 +539,31 @@ def test_chat_links_and_calendar_references(desktop):
     assert client.get("/items/1").json()["start"] == start
 
 
-def test_calendar_navigation(desktop):
+@pytest.mark.parametrize("width", [1440, 375, 320])
+def test_calendar_navigation(desktop, width):
     client, page, _ = desktop
+    page.set_viewport_size({"width": width, "height": 800})
     page.clock.set_fixed_time("2028-01-31T12:00:00")
     page.goto(str(client.base_url))
+    if width < 830:
+        page.locator("#openData").click()
+
+    def check_navigation():
+        for direction in ("prev", "next"):
+            month = page.locator("#"+direction+"Month").bounding_box()
+            week = page.locator("#"+direction+"Week").bounding_box()
+            assert month["x"] == week["x"]
+            assert month["x"] + month["width"] <= width
+            assert 0 <= week["y"] - month["y"] - month["height"] <= 12
+        label = page.locator("#weekNumber").bounding_box()
+        dates = page.locator("#range").bounding_box()
+        assert label["x"] == dates["x"] and dates["y"] >= label["y"] + label["height"]
+        assert week["y"] <= label["y"] < week["y"] + week["height"]
+        assert page.locator("#month").evaluate("el => el.scrollWidth <= el.clientWidth")
+
+    expect(page.locator("#weekNumber")).to_have_text("第 5 周")
+    expect(page.locator("#range")).to_have_text("1 月 31 日 — 2 月 6 日")
+    check_navigation()
     page.locator("#monthTitle").click()
     for button, expected in [
         ("nextMonth", "2028-02-29"), ("prevWeek", "2028-02-22"),
@@ -551,6 +572,14 @@ def test_calendar_navigation(desktop):
     ]:
         page.locator("#"+button).click()
         expect(page.locator("#days .selected")).to_have_attribute("aria-label", expected)
+        check_navigation()
+    expect(page.locator("#weekNumber")).to_have_text("第 52 周")
+    expect(page.locator("#range")).to_have_text("12 月 27 日 — 1 月 2 日")
+    page.locator('#days [aria-label="2028-01-01"]').click()
+    expect(page.locator("#weekNumber")).to_have_text("2027 年 第 52 周")
+    check_navigation()
+    page.locator("#nextWeek").click()
+    expect(page.locator("#weekNumber")).to_have_text("第 1 周")
 
 
 def test_person_menu_and_editor(desktop):

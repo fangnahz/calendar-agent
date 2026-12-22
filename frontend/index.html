@@ -69,19 +69,24 @@
     <section id="month">
       <div class="row">
         <button id="monthTitle" aria-expanded="false"></button>
-        <button id="today" class="outline">今天</button>
-        <button id="prevMonth">上月</button>
-        <button id="nextMonth">下月</button>
         <div class="switch push"><button id="weekView">周历</button><button id="listView" title="按日期列出本周日程，可搜索和多选">列表</button></div>
+        <div class="dateNav" role="group" aria-label="切换月份">
+          <button id="prevMonth">上月</button>
+          <button id="nextMonth">下月</button>
+        </div>
       </div>
+      <div class="row weekbar">
+        <b id="weekNumber"></b>
+        <button id="today" class="outline push">今天</button>
+        <div class="dateNav" role="group" aria-label="切换周">
+          <button id="prevWeek">上周</button>
+          <button id="nextWeek">下周</button>
+        </div>
+      </div>
+      <small id="range"></small>
       <div id="days" hidden></div>
     </section>
     <div id="week">
-      <div class="row weekbar">
-        <b id="range"></b>
-        <button class="push" id="prevWeek">上周</button>
-        <button id="nextWeek">下周</button>
-      </div>
       <div id="calendarInfo" role="status"></div>
         <div id="notice" role="status" hidden></div>
         <div id="agenda" hidden>

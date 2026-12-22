@@ -219,6 +219,13 @@ function column(d) {
   }
   return col
 }
+function isoWeek(start) {
+  // ISO 周所属年份由周四决定。按 UTC 日期计算，避免夏令时影响天数。
+  const thursday = new Date(Date.UTC(start.getFullYear(),start.getMonth(),start.getDate()+3))
+  const year = thursday.getUTCFullYear()
+  const number = 1 + Math.floor((thursday.getTime()-Date.UTC(year,0,1))/(7*86400000))
+  return {year,number}
+}
 function week() {
   agenda()
   const start = monday(focus), end = day(start,6)
@@ -228,6 +235,8 @@ function week() {
   grid.replaceChildren(ticks)
   heads.replaceChildren(el('span'))
   const md = d => (d.getMonth()+1)+' 月 '+d.getDate()+' 日'
+  const {year,number} = isoWeek(start)
+  $('#weekNumber').textContent = (year===focus.getFullYear()?'':year+' 年 ')+'第 '+number+' 周'
   $('#range').textContent = md(start)+' — '+md(end)
   for (let n=0;n<7;n++) {
     const d = day(start,n)

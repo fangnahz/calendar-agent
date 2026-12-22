@@ -139,7 +139,6 @@ aside header { padding:0 18px }
 #schedule,#directory { display:flex; flex-direction:column; min-height:0; flex:1 }
 #month { padding:9px 20px 13px; border-bottom:1px solid var(--line) }
 #monthTitle { font-weight:600; font-size:16px; padding-left:0 }
-#month .row>button:not(#monthTitle,#today),.weekbar button { padding-inline:6px; font-size:13px; line-height:20px }
 #today { font-size:12px }
 #days { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; align-items:center; margin-top:5px }
 #days>* { padding:0; line-height:clamp(20px,2.9vh,31px); position:relative; font-size:13px }
@@ -151,7 +150,13 @@ aside header { padding:0 18px }
 #days .busy.selected::after { background:var(--side) }
 .today { box-shadow:inset 0 0 0 1px var(--a); color:var(--a) }
 #week { display:flex; flex-direction:column; flex:1; min-height:110px; padding:0 12px 0 8px; --hour:clamp(41px,5.5vh,64px) }
-.weekbar { padding:6px 0 4px 12px; font-size:13px }
+.weekbar { margin-top:6px }
+#weekNumber { font-size:15px; font-weight:600 }
+#range { display:block; line-height:18px; font-size:13px }
+.dateNav { display:flex; flex:none; border:1px solid var(--line); border-radius:8px }
+.dateNav button { padding:6px 8px; font-size:13px; line-height:20px }
+.dateNav button + button { border-left:1px solid var(--line); border-radius:0 7px 7px 0 }
+.dateNav button:first-child { border-radius:7px 0 0 7px }
 #calendarInfo { margin-left:12px }
 .cols { display:grid; grid-template-columns:44px repeat(7,minmax(0,1fr)) }
 #heads button { padding:6px 0; font-size:13px; border-radius:6px 6px 0 0 }
@@ -206,7 +211,6 @@ dialog::backdrop,#shade { background:#0007 }
   aside.drawer { display:flex; position:fixed; inset:0 0 0 auto; width:min(100vw,600px); z-index:6 }
   .cols { grid-template-columns:38px repeat(7,minmax(0,1fr)) }
   .tick { font-size:10px }
-  .weekbar { gap:3px }
   #week { padding:0 6px }
   #heads button { font-size:11px }
   .event { padding:1px; font-size:11px }
@@ -215,8 +219,8 @@ dialog::backdrop,#shade { background:#0007 }
 
 /* 周历与议程共享日期导航和浮动编辑器。 */
 #refresh { font-size:20px; padding:4px 7px }
-#month { padding:10px 16px }
-#month .row { gap:3px; flex-wrap:wrap }
+#month { padding:10px 16px; container-type:inline-size }
+#month .row { gap:8px }
 #month .row .switch button { font-size:13px; padding:4px 11px }
 .switch { background:var(--bg); padding:3px; border:1px solid var(--line); border-radius:10px }
 #schedule { position:relative; min-height:0 }
@@ -249,7 +253,7 @@ dialog::backdrop,#shade { background:#0007 }
   #tabs { gap:6px }
   #month { padding:8px }
   #month .row .switch button { padding:4px 8px }
-  #month .row>button:not(#monthTitle) { padding-inline:6px }
+  #today { padding-inline:6px }
   #editor .fields,#person .fields { grid-template-columns:1fr }
   #editor { padding:12px }
 }
@@ -258,3 +262,10 @@ dialog::backdrop,#shade { background:#0007 }
 .references svg { width:15px; height:15px; margin-right:6px; vertical-align:-3px }
 #batch { flex-wrap:wrap; gap:3px; font-size:13px }
 #batch button { padding-inline:7px }
+
+@container (max-width:340px) {
+  #month .row { gap:4px }
+  #monthTitle { padding-right:0; font-size:14px }
+  #month .row .switch button { padding-inline:6px }
+  .dateNav button { padding-inline:6px }
+}
