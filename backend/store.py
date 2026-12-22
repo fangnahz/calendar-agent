@@ -40,6 +40,7 @@ def database(*, write=False):
         if write:
             # 保留已有的 person 表与数字 ID。被合并的人物留作旧 ID 的重定向。
             db.execute("CREATE TABLE IF NOT EXISTS person(id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+            db.execute("CREATE TABLE IF NOT EXISTS deleted_person(id INTEGER PRIMARY KEY REFERENCES person)")
             db.execute("""CREATE TABLE IF NOT EXISTS alias(
                 person INTEGER REFERENCES person, name TEXT NOT NULL, PRIMARY KEY(person,name))""")
             db.execute("""CREATE TABLE IF NOT EXISTS merged(
@@ -75,6 +76,9 @@ def people(db):
             rows[r["current"]].setdefault("former_ids", []).append(r["old"])
         for r in db.execute("SELECT * FROM alias ORDER BY rowid"):
             rows[r["person"]].setdefault("aliases", []).append(r["name"])
+    if has_table(db, "deleted_person"):
+        for r in db.execute("SELECT id FROM deleted_person"):
+            rows.pop(r["id"])
     return list(rows.values())
 
 
@@ -94,7 +98,7 @@ def save_person(db, name, person_id=None, aliases=None):
     if person_id is None:
         person_id = db.execute("INSERT INTO person(name) VALUES (?)", (name,)).lastrowid
     elif current_id(db, person_id) != person_id or not db.execute(
-        "UPDATE person SET name=? WHERE id=?", (name, person_id)
+        "UPDATE person SET name=? WHERE id=? AND id NOT IN (SELECT id FROM deleted_person)", (name, person_id)
     ).rowcount:
         raise Invalid("人物已合并或不存在，请刷新名单。")
     if aliases is not None:
@@ -103,6 +107,17 @@ def save_person(db, name, person_id=None, aliases=None):
                        [(person_id, clean(a, "别名")) for a in aliases if a.strip() != name])
     db.execute("DELETE FROM alias WHERE person=? AND name=?", (person_id, name))
     return next(p for p in people(db) if p["id"] == person_id)
+
+
+def delete_person(db, person_id):
+    person = next((p for p in people(db) if p["id"] == person_id), None)
+    if not person:
+        raise Invalid("人物已合并或不存在，请刷新名单。")
+    # 保留占用的 ID，防止历史会话和撤销日程时误关联新人物。
+    db.execute("INSERT INTO deleted_person VALUES (?)", (person_id,))
+    db.execute("DELETE FROM alias WHERE person=?", (person_id,))
+    db.execute("DELETE FROM participant WHERE person=?", (person_id,))
+    return {"deleted_person": person}
 
 
 def merge_people(db, first, second):
@@ -240,11 +255,12 @@ def restore_items(db, deletion):
     db.execute("CREATE TABLE IF NOT EXISTS restored(deletion TEXT PRIMARY KEY)")
     if not rows or not db.execute("INSERT OR IGNORE INTO restored VALUES (?)", (deletion,)).rowcount:
         raise Invalid("删除记录无效或已经撤销。")
+    active = {p["id"] for p in people(db)}
     restored = []
     for row in rows:
         db.execute("INSERT INTO item(id,title,start,end,location) VALUES (:id,:title,:start,:end,:location)", row)
         db.executemany("INSERT OR IGNORE INTO participant VALUES (?,?)",
-                       [(row["id"], current_id(db, p["id"])) for p in row["people"]])
+                       [(row["id"], key) for p in row["people"] if (key := current_id(db, p["id"])) in active])
         restored.extend(schedule(db, item_id=row["id"]))
     return {"restored": restored}
 
@@ -270,6 +286,8 @@ def write(request, action, **args):
             result = {"person": save_person(db, **args)}
             if previous:
                 result["previous_person"] = previous
+        elif action == "delete_person":
+            result = delete_person(db, **args)
         elif action == "people":
             names = args["names"]
             if not names:

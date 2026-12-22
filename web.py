@@ -37,6 +37,11 @@ class Person(BaseModel):
     aliases: list[str] | None = None
 
 
+class DeletePerson(BaseModel):
+    request: UUID
+    id: int = Field(gt=0)
+
+
 class DeleteItems(BaseModel):
     request: UUID
     ids: list[int] = Field(min_length=1)
@@ -133,6 +138,10 @@ def create_app(model=None):
     @app.post("/people")
     def save_person(person: Person):
         return submit(str(person.request), "person", person_id=person.id, name=person.name, aliases=person.aliases)
+
+    @app.post("/people/delete")
+    def delete_person(person: DeletePerson):
+        return submit(str(person.request), "delete_person", person_id=person.id)
 
     @app.get("/items/{item_id}")
     def get_item(item_id: int):

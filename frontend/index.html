@@ -119,12 +119,12 @@
     </form>
   </div>
   <div id="directory" hidden>
-    <div class="row"><h2>人物名单</h2><small id="count"></small><button class="primary push" id="add">＋ 新增人物</button></div>
+    <div class="row"><h2>人物名单</h2><small id="count"></small><button class="primary icon push" id="add" title="新增人物" aria-label="新增人物">＋</button></div>
     <div id="peopleInfo" role="status"></div>
     <div id="people"></div>
     <form id="person" hidden>
-      <div class="row"><h2>人物详情</h2><span id="personID"></span>
-        <button type="button" id="cancel" class="push">取消</button>
+      <div class="row"><h2 id="personTitle">人物详情</h2><span id="personID"></span>
+        <button type="button" id="cancel" class="icon push" aria-label="关闭人物编辑">×</button>
         <button class="primary" id="savePerson">保存</button>
       </div>
       <div class="fields">

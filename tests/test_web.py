@@ -344,7 +344,7 @@ def test_workspace(server):
 
         try:
             page.locator("#peopleTab").click()
-            page.get_by_role("button", name="老王").click()
+            page.locator(".personLink").filter(has_text="老王").click()
             send("创建一个人")
             api.expect(page.locator("main summary").filter(has_text="正在思考")).to_be_visible()
             box.fill("甲草稿")
@@ -515,3 +515,32 @@ def test_calendar_batch_atomic_undo(server):
     assert save("/items/delete", ids=[1, 2])["state"] == "saved"
     assert save("/items/restore", deletion=deletion)["state"] == "absent"
     assert not invoke.called
+
+
+def test_delete_person_preserves_items_and_skips_deleted_members_on_restore(server):
+    from backend import store
+
+    client, _ = server
+    store.write(None, "people", names=["张三", "小张", "李四"])
+    store.write(None, "schedule", fields=dict(title="例会", start="2028-03-01T09:00", person_ids=[2, 3]))
+    deletion = str(uuid4())
+    store.write(deletion, "delete_items", ids=[1])
+    store.write(None, "merge", first=1, second=2)
+    store.write(None, "schedule", fields=dict(title="午餐", start="2028-03-01T12:00", person_ids=[1, 3]))
+
+    def delete(key):
+        return client.post("/people/delete", json={"request": str(uuid4()), "id": key}).json()
+
+    assert delete(2)["state"] == "absent"
+    request = {"request": str(uuid4()), "id": 1}
+    saved = client.post("/people/delete", json=request).json()
+    assert saved["state"] == "saved"
+    assert client.post("/people/delete", json=request).json()["result"] == saved["result"]
+    assert delete(1)["state"] == "absent"
+    assert client.post("/people", json={**request, "request": str(uuid4()), "name": "张"}).json()["state"] == "absent"
+    assert client.get("/people").json() == [{"id": 3, "name": "李四"}]
+    store.write(None, "restore_items", deletion=deletion)
+    for key in (1, 2):
+        assert client.get(f"/items/{key}").json()["people"] == [{"id": 3, "name": "李四"}]
+    delete(3)
+    assert store.write(None, "person", name="新人")["person"]["id"] == 4

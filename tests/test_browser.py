@@ -48,12 +48,12 @@ def test_two_wangs_draft_and_background_update(desktop):
     open_people(page, client)
     invoke.side_effect = [create("老王"), AIMessage(content="核对完毕"), query(), AIMessage(content="ID 1 王明，ID 2 老王")]
     send(page, "创建老王")
-    expect(page.locator("#people button")).to_have_count(1)
+    expect(page.locator("#people .personLink")).to_have_count(1)
     page.locator("#add").click()
     field = page.locator("#person [name=name]")
     field.fill(" 老王 ")
     page.locator("#savePerson").click()
-    rows = page.locator("#people button")
+    rows = page.locator("#people .personLink")
     expect(rows).to_have_count(2)
     expect(rows.last).to_have_attribute("aria-pressed", "true")
     rows.first.click()
@@ -75,10 +75,10 @@ def test_two_wangs_draft_and_background_update(desktop):
     assert invoke.call_count == 4
     second = page.context.new_page()
     open_people(second, client)
-    second.locator("#people button").first.click()
+    second.locator("#people .personLink").first.click()
     second.locator("#person [name=name]").fill("王总")
     second.locator("#savePerson").click()
-    expect(second.locator("#people button").first).to_contain_text("王总")
+    expect(second.locator("#people .personLink").first).to_contain_text("王总")
     field.fill("王小明")
     field.press("ArrowLeft")
     page.evaluate("document.querySelector('#refresh').click()")
@@ -87,6 +87,9 @@ def test_two_wangs_draft_and_background_update(desktop):
     assert field.evaluate("el=>el.selectionStart") == 2
     expect(field).to_have_value("王小明")
     page.locator("#cancel").click()
+    page.get_by_text("放弃并切换").click()
+    expect(field).to_be_hidden()
+    rows.first.click()
     expect(field).to_have_value("王总")
     page.reload()
     page.locator("#peopleTab").click()
@@ -227,8 +230,8 @@ def test_lost_form_response_and_reopen(desktop):
     page.unroute("**/requests/*")
     page.get_by_role("button", name="核对结果").click()
     expect(page.locator("#pending")).to_contain_text("已核实保存成功")
-    expect(page.locator("#people button")).to_have_count(1)
-    page.locator("#people button").first.click()
+    expect(page.locator("#people .personLink")).to_have_count(1)
+    page.locator("#people .personLink").first.click()
     name.fill("新姓名")
     page.locator("#savePerson").click()
     expect(page.locator("#personInfo")).to_contain_text("已保存")
@@ -254,24 +257,24 @@ def test_form_never_registered_can_stop_and_restore(desktop):
     assert client.get("/people").json() == []
     page.unroute("**/people")
     page.locator("#savePerson").click()
-    expect(page.locator("#people button")).to_have_count(1)
+    expect(page.locator("#people .personLink")).to_have_count(1)
 
 
 def test_refresh_failure_after_saved(desktop):
     client, page, _ = desktop
     create_person.invoke({"name": "王明"})
     open_people(page, client)
-    expect(page.locator("#people button")).to_have_count(1)
+    expect(page.locator("#people .personLink")).to_have_count(1)
     page.locator("#add").click()
     page.locator("#person [name=name]").fill("李华")
     page.route("**/people",lambda r:r.abort() if r.request.method=="GET" else r.continue_())
     page.locator("#savePerson").click()
     expect(page.locator("#peopleInfo")).to_contain_text("名单可能已过期")
-    expect(page.locator("#people button")).to_have_count(1)
+    expect(page.locator("#people .personLink")).to_have_count(1)
     expect(page.locator("#personInfo")).to_contain_text("已保存")
     page.unroute("**/people")
     page.get_by_text("重新读取").click()
-    expect(page.locator("#people button")).to_have_count(2)
+    expect(page.locator("#people .personLink")).to_have_count(2)
     assert len(client.get("/people").json()) == 2
 
 
@@ -279,7 +282,7 @@ def test_newest_list_and_alias_only_save(desktop):
     client, page, _ = desktop
     create_person.invoke({"name": "王明"})
     open_people(page, client)
-    row = page.locator("#people button")
+    row = page.locator("#people .personLink")
     row.click()
     page.locator("#person [name=aliases]").fill("老王")
     delayed = []
@@ -548,3 +551,43 @@ def test_calendar_navigation(desktop):
     ]:
         page.locator("#"+button).click()
         expect(page.locator("#days .selected")).to_have_attribute("aria-label", expected)
+
+
+def test_person_menu_and_editor(desktop):
+    client, page, _ = desktop
+    create_person.invoke({"name": "李明"})
+    open_people(page, client)
+    page.locator(".personLink").click()
+    page.locator("#person [name=aliases]").fill("小李，老李")
+    page.locator("#savePerson").click()
+    expect(page.locator(".personLink")).to_contain_text("小李、老李")
+    for choice in ("button", "submit"):
+        page.locator("#people .more").click()
+        page.locator("#options .danger").click()
+        page.locator(f"#question [type={choice}]").click()
+    expect(page.locator("#person")).to_be_hidden()
+    expect(page.locator("#count")).to_have_text("0 人")
+    assert client.get("/people").json() == []
+
+
+def test_recover_person_deletion_after_reload(desktop):
+    client, page, _ = desktop
+    create_person.invoke({"name": "刘洋"})
+    open_people(page, client)
+
+    def lose_response(route):
+        assert route.fetch().ok
+        route.abort()
+
+    page.route("**/people/delete", lose_response)
+    page.route("**/requests/*", lambda route: route.abort())
+    page.locator("#people .more").click()
+    page.locator("#options .danger").click()
+    page.locator("#question [type=submit]").click()
+    expect(page.locator("#pending")).to_contain_text("删除人物 ID 1")
+    page.unroute("**/requests/*")
+    page.reload()
+    expect(page.locator("#pending")).to_contain_text("已删除人物 刘洋")
+    page.locator("#peopleTab").click()
+    expect(page.locator("#count")).to_have_text("0 人")
+    expect(page.locator("#add")).to_be_enabled()

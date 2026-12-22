@@ -1,4 +1,4 @@
-import {$, el, button, check, read, post, protect, pendingKeys, recall, remember} from './ui.js'
+import {$, el, button, check, read, post, protect, pendingKeys, recall, remember, ask, popup} from './ui.js'
 import {calendar, loadCalendar, setPeople, dirtyItem} from './calendar.js'
 
 const form = $('#person')
@@ -9,7 +9,7 @@ const list = $('#people')
 const prefix = 'calendar.form.'
 let people = [], selected, original, revision = 0, locked = false
 const recovering = new Set()
-const dirty = () => !form.hidden && (!selected || name.value!==original.name || aliases.value!==original.aliases)
+const dirty = () => !form.hidden && (name.value!==original.name || aliases.value!==original.aliases)
 function update() {
   $('#add').disabled = locked
   for (const node of [name,aliases]) node.readOnly = locked
@@ -20,12 +20,13 @@ function update() {
 function edit(person, adding=false) {
   selected = person?.id
   form.hidden = !person && !adding
-  $('#personID').textContent = selected ? 'ID '+selected : '新增'
+  $('#personTitle').textContent = selected ? '编辑人物' : '新增人物'
+  $('#personID').textContent = selected ? 'ID '+selected : ''
   original = {name:person?.name || '', aliases:person?.aliases?.join('，') || ''}
   name.value = original.name
   aliases.value = original.aliases
   update()
-  for (const row of list.children) row.setAttribute('aria-pressed',selected===Number(row.dataset.id))
+  for (const row of list.querySelectorAll('.personLink')) row.setAttribute('aria-pressed',selected===Number(row.dataset.id))
 }
 function select(person) {
   if (locked || (!form.hidden && selected === person?.id)) return
@@ -34,18 +35,47 @@ function select(person) {
     name.focus()
   })
 }
+async function removePerson(p) {
+  if (locked) return
+  const warning = selected===p.id && dirty() ? '未保存的修改也会丢失。' : ''
+  if (!await ask('删除「'+p.name+'」（ID '+p.id+'）？',
+    warning+'将从所有日程中移除此人，保留日程和其他参与人。删除后无法撤销。','删除')) return
+  locked=true
+  update()
+  const outcome=await submit({operation:'deletePerson',id:p.id})
+  if (outcome.state==='saved') {
+    if (selected===p.id) edit(null)
+    await refresh()
+  } else {
+    $('#peopleInfo').textContent=outcome.reason || '人物未删除，请刷新后重试。'
+  }
+  locked=false
+  update()
+}
 function draw() {
   list.replaceChildren()
   $('#count').textContent = people.length+' 人'
   if (!people.length) list.append(el('p','还没有人物。可以直接新增，或在对话中创建。','mut'))
   for (const p of people) {
-    const row = button('',()=>select(p))
+    const row = button('',()=>select(p),'personLink')
     row.dataset.id = p.id
     row.setAttribute('aria-pressed',p.id===selected)
     row.append(el('span',Array.from(p.name)[0],'avatar'),el('span',p.name,'ellipsis'))
     if (p.aliases) row.append(el('small',p.aliases.join('、'),'ellipsis'))
     row.append(el('span','ID '+p.id,'tag'))
-    list.append(row)
+    const group = el('div',null,'row')
+    const more = button('•••',()=>{
+      if (locked) return
+      const menu = $('#options')
+      menu.replaceChildren(button('删除',()=>{
+        menu.hidePopover()
+        removePerson(p)
+      },'danger'))
+      popup(menu,more)
+    },'more')
+    more.setAttribute('aria-label','人物「'+p.name+'」的更多操作')
+    group.append(row,more)
+    list.append(group)
   }
 }
 export async function loadPeople() {
@@ -66,6 +96,7 @@ export async function loadPeople() {
 export function refresh() { return Promise.all([loadPeople(),loadCalendar()]) }
 
 function receipt(result) {
+  if (result.deleted_person) return '已删除人物 '+result.deleted_person.name
   if (result.deleted) return '已删除 '+result.deleted.length+' 项日程'
   if (result.restored) return '已恢复 '+result.restored.length+' 项日程'
   return result.person ? result.person.name+'（ID '+result.person.id+'）' : result.item.title+'（日程 ID '+result.item.id+'）'
@@ -74,7 +105,9 @@ function pending(record, resolve) {
   const node = el('div')
   $('#pending').append(node)
   const key = prefix+record.request
-  const label = record.operation ? ({create:'新增日程',delete:'删除日程',restore:'恢复日程'})[record.operation] : record.item ? '日程 ID '+record.item :
+  const label = record.operation==='deletePerson' ? '删除人物 ID '+record.id :
+    record.operation ? ({create:'新增日程',delete:'删除日程',restore:'恢复日程'})[record.operation] :
+    record.item ? '日程 ID '+record.item :
     (record.id?'编辑人物 ID '+record.id:'新增人物')+' · '+(record.name ?? '别名')
   async function verify(stop=false) {
     const task = check(record.request, stop)
@@ -129,8 +162,9 @@ async function submit(body) {
   if (!remember(key,record)) return {state:'absent',reason:'浏览器无法保存核对凭据，未发送。请允许本地存储。'}
   try {
     const {item,operation,...payload} = record
-    const result = operation ? await read(operation==='create'?'/items':'/items/'+operation,post(payload)) :
-      item ? await read('/items/'+item,post(payload,'PATCH')) : await read('/people',post(payload))
+    const routes = {create:'/items',delete:'/items/delete',restore:'/items/restore',deletePerson:'/people/delete'}
+    const url = operation ? routes[operation] : item ? '/items/'+item : '/people'
+    const result = await read(url,post(payload,item?'PATCH':'POST'))
     if (result.state==='saved' || result.state==='absent') {
       remember(key,null)
       return {...result,request:record.request}
@@ -152,13 +186,13 @@ export function dataPanel() {
   $('#peopleTab').onclick = () => switchTab(true)
   $('#refresh').onclick = () => refresh()
   $('#add').onclick = () => select(null)
-  $('#cancel').onclick = () => edit(people.find(p=>p.id===selected))
+  $('#cancel').onclick = () => protect(dirty(),()=>edit(null))
   form.oninput = update
   form.onsubmit = async e => {
     e.preventDefault()
     if (locked || !dirty() || !name.value.trim()) return
     const body = {id:selected}
-    if (!selected || name.value!==original.name) body.name=name.value.trim()
+    if (name.value!==original.name) body.name=name.value.trim()
     if (!selected || aliases.value!==original.aliases) {
       body.aliases=aliases.value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)
     }
@@ -185,7 +219,7 @@ export function dataPanel() {
   })
   loadCalendar(true)
   const records = pendingKeys(prefix).map(recall).filter(r=>r?.request)
-  for (const record of records) if (!record.item && !record.operation) recovering.add(prefix+record.request)
+  for (const record of records) if (!record.item && (!record.operation || record.operation==='deletePerson')) recovering.add(prefix+record.request)
   locked = !!recovering.size
   update()
   loadPeople().then(()=>records.forEach(record=>pending(record)))
