@@ -73,3 +73,22 @@ def test_monthly_trend():
         FROM event_participants JOIN events ON event_id=events.id WHERE attending AND person_id<>0
         GROUP BY person_id,month) SELECT month,n,n-lag(n) OVER (PARTITION BY person_id ORDER BY month)
         FROM counts ORDER BY month""")["rows"] == [["2026-01", 3, None], ["2026-02", 2, -1], ["2026-03", 1, -1]]
+
+
+def test_joint_role_ranking_only_current_memories():
+    store.write(None, "people", names=["甲", "乙", "丙"])
+    for person in (1, 2, 3):
+        store.write(None, "remember", person_id=person, content="产品负责人")
+    store.write(None, "remember", person_id=1, content="前产品负责人助理")
+    store.write(None, "remember", person_id=3, content="销售", memory_id=3)
+    for n, ids in enumerate([[1, 2, 3], [2, 3], [3]]):
+        store.write(None, "schedule", fields=dict(title="评审", start=f"2026-02-0{n+1}T09:00", person_ids=ids))
+    sql = """SELECT p.name,count(distinct ep.event_id) AS n FROM people p
+        JOIN memories m ON m.person_id=p.id JOIN event_participants ep ON ep.person_id=p.id
+        JOIN events e ON e.id=ep.event_id WHERE e.attending AND m.content LIKE '%产品负责人%'
+        GROUP BY p.id ORDER BY n DESC"""
+    assert query(sql)["rows"] == [["乙", 2], ["甲", 1]]
+    store.write(None, "forget", person_id=2, memory_id=2)
+    assert query(sql)["rows"] == [["甲", 1]]
+    with pytest.raises(store.Invalid):
+        query("SELECT source_request FROM memories")

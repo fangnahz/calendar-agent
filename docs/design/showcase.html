@@ -290,8 +290,10 @@ section:has(#tools){padding:.45em 0}
 <table>
 <thead><tr><th scope="col">能力</th><th scope="col">工具</th><th scope="col">职责</th></tr></thead>
 <tbody>
-<tr><th scope="rowgroup" rowspan="3">信息获取</th><td><code>list_people</code></td><td>查询人物 ID、姓名和别名</td></tr>
+<tr><th scope="rowgroup" rowspan="5">信息获取</th><td><code>list_people</code></td><td>查询人物 ID、姓名和别名</td></tr>
 <tr><td><code>search_schedule</code></td><td>按时段、ID、参与或忙闲状态筛选日程</td></tr>
+<tr><td><code>query_database</code></td><td>在只读快照中分析日程、历史与人物记忆</td></tr>
+<tr><td><code>recall_memory</code></td><td>按人物 ID 读取当前有效的记忆</td></tr>
 <tr><td><code>history</code></td><td>查询已提交的操作和修改前的状态</td></tr>
 </tbody>
 <tbody>
@@ -299,16 +301,18 @@ section:has(#tools){padding:.45em 0}
 <tr><td><code>compare_schedule</code></td><td>对比已有日程，提供时间图数据</td></tr>
 </tbody>
 <tbody>
-<tr><th scope="rowgroup" rowspan="6">状态变更</th><td><code>create_person</code></td><td>创建一位联系人，可附别名</td></tr>
+<tr><th scope="rowgroup" rowspan="8">状态变更</th><td><code>create_person</code></td><td>创建一位联系人，可附别名</td></tr>
 <tr><td><code>create_people</code></td><td>批量创建联系人及各自的别名</td></tr>
 <tr><td><code>update_person</code></td><td>查名单后按 ID 改名或增删别名</td></tr>
-<tr><td><code>merge_people</code></td><td>合并两个人物，迁移别名和参与关系</td></tr>
+<tr><td><code>merge_people</code></td><td>合并两个人物，迁移别名、长期记忆和参与关系</td></tr>
+<tr><td><code>remember</code></td><td>记住或更正一条长期事实或偏好</td></tr>
+<tr><td><code>forget</code></td><td>遗忘指定记忆及其旧版本</td></tr>
 <tr><td><code>save_schedule</code></td><td>创建或修改日程，支持仅在空闲时保存</td></tr>
 <tr><td><code>delete_schedule</code></td><td>按 ID 删除一条日程</td></tr>
 </tbody>
 </table>
 </div>
-<div class="note">共 11 个工具。给老王追加别名时，先查名单确定 ID，再更新人物。</div>
+<div class="note">共 15 个工具。给老王追加别名时，先查名单确定 ID，再更新人物。</div>
 </section>
 <section data-c="Agent Loop">
 <small>05　/　决策与约束</small>

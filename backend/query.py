@@ -13,6 +13,7 @@ people(id,name,is_self) 仅有效人物，本人 ID 0。按 ID 分组，不能�
 person_aliases(person_id,alias) 每个别名一行。
 events(id,title,start_at,end_at,location,attending,busy) 本地 YYYY-MM-DDTHH:MM，时间相交用 start_at < 终点 AND end_at > 起点。
 event_participants(event_id,person_id) 每人每场一行，含参加的本人。共同参会要筛 events.attending=1 且对方 person_id<>0。布尔值为 0/1。
+memories(id,person_id,content,created_at) 仅有效记忆。按角色找人用 content LIKE 关键词，连接多条记忆时用 EXISTS 或 COUNT(DISTINCT event_id) 避免重复计数。
 event_history(operation_id,event_id,action,saved_at,source,title,old_start,old_end,new_start,new_end) 每次提交每个日程一行。action 为 create/update/delete/restore，改期只数 update 且 old_start<>new_start，批量操作共用 operation_id。按操作顺序看 operation_id。
 返回 columns、rows 和 truncated。截断时缩小范围或聚合，不能当作全部结果。SQL 结果不能直接授权写入，改删前仍须 search_schedule 按 ID 核实。"""
 
@@ -23,6 +24,7 @@ FUNCTIONS = set("""abs avg coalesce count date datetime dense_rank first_value g
 
 def snapshot(db, source):
     db.executescript("""
+        CREATE TABLE memories(id INTEGER PRIMARY KEY, person_id INTEGER, content TEXT, created_at TEXT);
         CREATE TABLE event_history(operation_id INTEGER, event_id INTEGER, action TEXT, saved_at TEXT,
             source TEXT, title TEXT, old_start TEXT, old_end TEXT, new_start TEXT, new_end TEXT);
         CREATE TABLE people(id INTEGER PRIMARY KEY, name TEXT, is_self INTEGER);
@@ -31,6 +33,7 @@ def snapshot(db, source):
                             location TEXT, attending INTEGER, busy INTEGER);
         CREATE TABLE event_participants(event_id INTEGER, person_id INTEGER, PRIMARY KEY(event_id,person_id));
     """)
+    db.executemany("INSERT INTO memories VALUES (:id,:person_id,:content,:created_at)", store.memories(source))
     if store.has_table(source, "receipt"):
         for row in source.execute("""SELECT rowid,saved,result FROM receipt
                 WHERE action IN ('schedule','delete','delete_items','restore_items')"""):
@@ -62,7 +65,7 @@ def snapshot(db, source):
 def authorize(action, table, column, database, source):
     if action == sqlite3.SQLITE_SELECT or (action == sqlite3.SQLITE_READ and database is None and column == ""):
         return sqlite3.SQLITE_OK
-    if action == sqlite3.SQLITE_READ and table in {"people", "person_aliases", "events", "event_participants", "event_history"}:
+    if action == sqlite3.SQLITE_READ and table in {"people", "person_aliases", "events", "event_participants", "event_history", "memories"}:
         return sqlite3.SQLITE_OK
     if action == sqlite3.SQLITE_FUNCTION and column in FUNCTIONS:
         return sqlite3.SQLITE_OK

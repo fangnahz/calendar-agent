@@ -239,3 +239,14 @@ def test_memory_requires_fresh_recall_and_confirms_real_writes(run):
     assert "已遗忘" in run("忘掉偏好", call("recall_memory", person_id=0),
                          call("forget", person_id=0, memory_id=2), AIMessage(content="核对完毕"))
     assert "偏好上午" not in system_message().text
+
+
+def test_contact_memory_needs_identity_and_does_not_echo_forgotten_text(run):
+    run("创建甲", call("create_person", name="甲"), AIMessage(content="核对完毕"))
+    write = call("remember", person_id=1, content="偏好下午开会")
+    assert "核实" in run("甲偏好下午开会", call("recall_memory", person_id=1), write, write)
+    assert "已记住" in run("甲偏好下午开会", call("list_people"), call("recall_memory", person_id=1),
+                         write, AIMessage(content="核对完毕"))
+    answer = run("忘掉甲的偏好", call("list_people"), call("recall_memory", person_id=1),
+                 call("forget", person_id=1, memory_id=1), AIMessage(content="核对完毕。已忘掉偏好下午开会。"))
+    assert "已遗忘" in answer and "下午" not in answer
