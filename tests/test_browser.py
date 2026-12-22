@@ -186,13 +186,18 @@ def test_week_saved_conflict_focus_and_history(desktop):
     expect(page.locator(".chart")).to_have_count(1)
     assert page.locator(".chart").all_text_contents() == before
     assert len(client.get("/items", params={"start": date_key, "end": str(date.today()+timedelta(days=1))}).json()) == 3
-    page.locator("#settings").click()
-    page.locator("#theme").click()
+    theme = page.locator("#theme")
+    expect(theme.locator("use")).to_have_attribute("href", "#sun")
+    page.get_by_role("button", name="切换到浅色模式").click()
     page.locator("#fold").click()
     assert page.locator("aside").bounding_box()["width"] == 720
     page.reload()
     expect(page.locator("body")).to_have_class("light collapsed")
     page.locator("#collapse").click()
+    expect(theme.locator("use")).to_have_attribute("href", "#moon")
+    page.get_by_role("button", name="切换到深色模式").click()
+    expect(theme.locator("use")).to_have_attribute("href", "#sun")
+    expect(page.locator("body")).not_to_have_class("light")
     expect(page.locator("#reset")).to_have_count(0)
     handle = page.locator("#rightSplit").bounding_box()
     page.mouse.move(handle["x"]+4, 40)

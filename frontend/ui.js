@@ -99,12 +99,15 @@ export function layout() {
       persist()
     }
   }
+  const themeButton = $('#theme')
   function theme(light) {
     body.classList.toggle('light', light)
-    $('#theme').textContent = light ? '切换到深色模式' : '切换到浅色模式'
+    themeButton.replaceChildren(icon(light ? 'moon' : 'sun'))
+    themeButton.title = light ? '切换到深色模式' : '切换到浅色模式'
+    themeButton.setAttribute('aria-label', themeButton.title)
   }
   theme(!!recall('calendar.light'))
-  $('#theme').onclick = () => {
+  themeButton.onclick = () => {
     theme(!body.classList.contains('light'))
     remember('calendar.light', body.classList.contains('light'))
   }
@@ -134,8 +137,6 @@ export function layout() {
   $('#closeData').onclick = () => data(false)
   $('#shade').onclick = () => drawer()
   $('#fold').onclick = () => innerWidth<=1080 ? drawer() : $('#collapse').click()
-  $('#settings').onclick = e => popup($('#preferences'),e.currentTarget)
-  $('#preferences').onclick = () => $('#preferences').hidePopover()
   $('nav').addEventListener('click', e => { if (e.target.closest('#new,.sessionLink')) drawer() })
   document.addEventListener('keydown', e => { if (e.key === 'Escape') drawer() })
   window.addEventListener('resize', () => { apply(); drawer() })

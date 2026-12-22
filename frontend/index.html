@@ -15,6 +15,8 @@
   <symbol id="compose" viewBox="0 0 24 24"><path d="M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7M10 11l9-9 3 3-9 9-4 1Z"/></symbol>
   <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.5"/><path d="m16 16 5 5"/></symbol>
   <symbol id="calIcon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a8 8 0 0 0 10 10Z"/></symbol>
   <symbol id="panel" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M8 3v14"/></symbol>
   <symbol id="arrow" viewBox="0 0 20 20"><path d="M10 17V3m-6 6 6-6 6 6"/></symbol>
 </svg>
@@ -26,10 +28,9 @@
   <label class="find"><svg><use href="#search"/></svg><input type="search" id="query" aria-label="搜索聊天" placeholder="搜索聊天"></label>
   <div class="row historyBar"><h2>聊天</h2><button class="icon push" id="new" title="新聊天" aria-label="新聊天" disabled><svg><use href="#compose"/></svg></button></div>
   <div id="sessions"></div>
-  <footer><span class="avatar">我</span>个人工作空间<button class="icon push" id="settings" aria-label="显示设置">···</button></footer>
+  <footer><span class="avatar">我</span>个人工作空间<button class="icon push" id="theme"></button></footer>
 </nav>
 <div id="options" popover></div>
-<div id="preferences" popover><button id="theme"></button></div>
 <dialog id="question"><form><h2></h2><p></p><input aria-label="会话标题" maxlength="100">
   <div class="row"><button class="push" type="button">取消</button><button type="submit"></button></div>
 </form></dialog>
