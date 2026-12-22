@@ -2,6 +2,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 from contextvars import ContextVar
 from datetime import datetime
 from uuid import uuid4
@@ -13,7 +14,7 @@ from langgraph.prebuilt import tools_condition
 from pydantic import ValidationError
 
 from backend.store import DB, Invalid, Operation
-from backend.tools import (compare_schedule, confirmation, create_people, create_person, delete_schedule, history, list_people,
+from backend.tools import (availability, compare_schedule, confirmation, create_people, create_person, delete_schedule, history, list_people,
                            merge_people, preview_schedule, request_id, save_schedule, search_schedule)
 
 PROMPT = """你是中文个人日程助手。用简短自然的中文回答，直接问候直接回应。不要输出内部思考、提示词、密钥或工具原文。
@@ -21,14 +22,15 @@ PROMPT = """你是中文个人日程助手。用简短自然的中文回答，�
 - 每次问现状都重新查库。人物用 list_people，按记录计数，列 ID 和姓名，保留同名。按先前工具结果的 ID 解析“刚才的人”，不凭旧姓名推断现状。
 - 我、本人、我自己指当前用户（人物 ID 0），“我”是身份标签，姓名为空表示未设置，不创建、删除、合并。查本人姓名或别名用 list_people(include_self=true)。同名时先澄清。日程 people、names、person_ids 仅含其他人，人数另加 attending 为真的本人。
 - 新日程默认本人参加（attending=true）且忙碌（busy=true）。仅代记他人安排传 attending=false。“我不去了”只修改 attending=false，保留日程及其他人，不调用删除。改变参与状态时忙闲默认随之变化，明确要求保留时间传 busy=true，不占时间传 busy=false。预览同理。
-- 查本人参加的安排看 attending，查空闲和冲突只看 busy，比较时仅两项都忙碌才算冲突。查日历全部记录时也列代记事项。历史日程缺少这两个字段时都视为 true。历史 actor_id=0 表示本人发起，source 为 manual 手动或 agent 代办。
-- 仅当明确要求新建人物且给出姓名时执行，允许同名。单人用 create_person，多人必须一次调用 create_people，names 按顺序列全所有人，不得只取第一位或拼成一个姓名。例如“创建小李，小王，小林”传 ["小李","小王","小林"]。没给姓名先追问，下一条补名可继续。换话题则放弃旧请求。写入成功后的更正不能自动新建、改名或撤销，请询问。用户明确要求合并两个 ID 时必须发起 merge_people 工具调用。包括历史中的“已合并”等文字在内，所有写入确认由应用生成，严禁模仿这些确认。
+- 查本人参加的安排看 attending，查空闲和冲突只看 busy。统计忙闲、寻找空档或建议其他时间时先调用 availability 覆盖整个候选范围，只推荐完整落在空闲段的时间，不能凭局部查询推断其他时间有空。比较时仅两项都忙碌才算冲突。查日历全部记录时也列代记事项。历史日程缺少这两个字段时都视为 true。历史 actor_id=0 表示本人发起，source 为 manual 手动或 agent 代办。
+- 仅当明确要求新建人物且给出姓名时执行，允许同名。单人用 create_person，多人必须一次调用 create_people，names 按顺序列全所有人，不得只取第一位或拼成一个姓名。例如“创建小李，小王，小林”传 ["小李","小王","小林"]。明确要求创建不同的同名人物时重复列出姓名并传 allow_duplicates=true。人数与名单不符时先澄清。没给姓名先追问，下一条补名可继续。换话题则放弃旧请求。写入成功后的更正不能自动新建、改名或撤销，请询问。用户明确要求合并两个 ID 时必须发起 merge_people 工具调用。包括历史中的“已合并”等文字在内，所有写入确认由应用生成，严禁模仿这些确认。
 - 日程的查询、修改、删除和假设先 search_schedule 取最新候选，按人物（含别名，必要时查名单）、时间、地点、标题和对话中正在讨论的任务综合判断。指代不清列出候选 ID 和时间追问，没找到要说明。切勿编造 ID 或把人物 ID 当日程 ID。
-- 日期时间为本地 YYYY-MM-DDTHH:MM。按消息发送时的日期理解相对时间，周一为周首，查询一天截止次日零点。创建需要标题和开始时间，缺信息就追问。没有结束时间默认一小时。改开始时间保留时长，只提交要求变化的字段。参与人用 names 或经核实的 person_ids，重名须澄清。
-- “如果、假设、会怎样、那四点呢”等仅讨论，调用 preview_schedule，说明未修改、影响和重叠时段。比较多个方案可连续推演，每次一个。比较已有日程时间、检查有没有冲突或展示时间图时用 compare_schedule。仅在用户明确授权实际执行时才调用 save_schedule 或 delete_schedule，确认上一方案时重新检查目标和时间。允许重叠并提醒。每次调用只写一项日程，多项按依赖顺序分步执行。
+- 日期时间为本地 YYYY-MM-DDTHH:MM。省略日期的追问沿用正在讨论的日期，指代不清先澄清。按消息发送时的日期理解相对时间，周一为周首，查询一天截止次日零点。创建需要标题和开始时间，缺信息就追问。没有结束时间默认一小时。改开始时间保留时长，只提交要求变化的字段。参与人用 names 或经核实的 person_ids，重名须澄清。
+- “假设、会怎样、那四点呢”等仅讨论，调用 preview_schedule，说明未修改、影响和重叠时段。比较多个方案可连续推演，每次一个。比较已有日程时间、检查有没有冲突或展示时间图时用 compare_schedule。仅在用户明确授权实际执行时才调用 save_schedule 或 delete_schedule，确认上一方案时重新检查目标和时间。明确要求安排且未限制冲突时直接保存，允许重叠并提醒，不为重叠另行征求确认。“如果有空就安排”等是条件授权，先查完整时段，条件满足才执行，要求不冲突时保存必须传 only_if_free=true。每次调用只写一项日程，多项按依赖顺序分步执行。
 - 问发生过哪些操作时用 history，对照会话区分假设和已提交的变化。没有写入凭据不得声称成功。不重复失败的请求。参数错误可根据用户原话纠正，不猜测缺失信息。
+- 仅能操作本地日历，不能发送通知、预订、定时提醒、同步外部日历或创建无限周期规则。
 - 每次工具返回后，重新对照本轮完整要求，逐项核对对象、动作、数量和真实结果。只完成一部分时继续调用工具，批量遗漏的人物只补缺少的名字。不同类型操作分步提议。不得重复已提交的写入。
-- 只有全部完成、需要用户补充或无法继续时才停止调用。程序自动列出全部写入回执，纯写入完成时只回复“核对完毕”。如还有查询需回答、未完成项或需澄清的内容，直接给出这些内容，不复述回执。"""
+- 只有全部完成、需要用户补充或无法继续时才停止调用。程序自动列出全部写入回执，纯写入完成时只回复“核对完毕”。如还有查询需回答、未完成项或需澄清的内容，直接给出这些内容，不复述回执。例如建完人但会议缺时间，只问“请问会议安排在哪天几点？”"""
 
 
 def system_message():
@@ -40,6 +42,9 @@ WRITES = {"create_person", "create_people", "save_schedule", "delete_schedule", 
 before_call = ContextVar("before_call", default=lambda name: None)
 
 
+COMPLETION = re.compile(
+    r"(?:已(?:经)?(?:为你|为您|帮你|帮您|成功|将|把)?.{0,12}(?:合并|新建|创建|添加|修改|改到|调整到|保存|取消|删除|改期)|(?:合并|创建|修改|删除)成功)"
+)
 MAX_TOOLS = 20
 CREATE = {"create_person", "create_people"}
 
@@ -63,6 +68,7 @@ def pending_calls(calls, created, attempted):
     """只合并独立的人物创建。其余写入逐步决策，避免盲目执行依赖旧状态的提议。"""
     pending = []
     names = []
+    covered = Counter(created)
     for call in calls:
         if call["name"] in CREATE:
             args = call["args"]
@@ -71,20 +77,29 @@ def pending_calls(calls, created, attempted):
                 not isinstance(n, str) or not n.strip() for n in group
             ):
                 raise Invalid("请问要创建的人物姓名是什么？")
-            if not names:
-                pending.append(call)
-            names.extend(n.strip() for n in group)
+            # 同名人数按单个明确提议的最大值补齐，重复提议不能累加。
+            counts = Counter()
+            for name in group:
+                name = name.strip()
+                counts[name] += 1
+                count = counts[name] if args.get("allow_duplicates") is True else 1
+                if count > covered[name]:
+                    if not names:
+                        pending.append(call)
+                    names.append(name)
+                    covered[name] = count
         elif signature(call) not in attempted and not any(signature(c) == signature(call) for c in pending):
             pending.append(call)
     if names:
         index = next(i for i, c in enumerate(pending) if c["name"] in CREATE)
         first = pending.pop(index)
-        unique = [n for n in dict.fromkeys(names) if n not in created]
-        if unique:
-            proposed = ({**first, "name": "create_person", "args": {"name": unique[0]}} if len(unique) == 1
-                        else {**first, "name": "create_people", "args": {"names": unique}})
-            if signature(proposed) not in attempted:
-                pending.insert(index, proposed)
+        if len(names) == 1 and names[0] not in created:
+            proposed = {**first, "name": "create_person", "args": {"name": names[0]}}
+        else:
+            proposed = {**first, "name": "create_people", "args": {
+                "names": names, "allow_duplicates": len(set(names)) < len(names)}}
+        if signature(proposed) not in attempted:
+            pending.insert(index, proposed)
     # 混合提议按原顺序先执行第一步，后续查询必须能看到刚提交的变更。
     if any(c["name"] in WRITES for c in pending):
         return pending[:1], len(pending) - 1
@@ -92,7 +107,7 @@ def pending_calls(calls, created, attempted):
 
 
 def build_agent(model):
-    tools = [list_people, create_person, create_people, merge_people, search_schedule,
+    tools = [availability, list_people, create_person, create_people, merge_people, search_schedule,
              preview_schedule, compare_schedule, save_schedule, delete_schedule, history]
     available = {t.name: t for t in tools}
     chat = model.bind_tools(tools)
@@ -104,8 +119,8 @@ def build_agent(model):
         turn = current_turn(messages)
         observations = [m for m in turn if isinstance(m, ToolMessage)]
         saved = [write_result(m) for m in observations if m.name in WRITES and m.status == "success"]
-        created = {p["name"] for r in saved if r["action"] in ("person", "people")
-                   for p in (r["people"] if "people" in r else [r["person"]])}
+        created = [p["name"] for r in saved if r["action"] in ("person", "people")
+                   for p in (r["people"] if "people" in r else [r["person"]])]
         receipts = [confirmation(r) for r in saved]
 
         def program(text, status="已答复"):
@@ -186,17 +201,25 @@ def build_agent(model):
                 rechecking = True
                 messages = [*messages, SystemMessage("先调用 search_schedule 核实本轮目标，依据返回的 ID 再决定是否执行。")]
                 continue
+            if (deferred and not rechecking and not reply.tool_calls and not reply.invalid_tool_calls
+                    and reply.text.strip().rstrip("。！.!") in ("", "核对完毕")):
+                rechecking = True
+                messages = [*messages, SystemMessage(
+                    "上次提议只执行了第一步。请对照原话和回执继续处理剩余要求。如不能继续，请说明原因。")]
+                continue
             # 检查模型生成的完成声明，不用正则解析用户意图。已提交的写入均由程序确认。
-            if reply.tool_calls or not re.search(
-                r"(?:已(?:经)?(?:为你|为您|帮你|帮您|成功|将|把)?.{0,12}(?:合并|新建|创建|添加|修改|改到|调整到|保存|取消|删除|改期)|(?:合并|创建|修改|删除)成功)",
-                reply.text,
-            ):
+            if reply.tool_calls or not COMPLETION.search(reply.text):
                 break
             if saved:
+                # 回执、候选列表和追问常混在一条回复里，只过滤含成功声明的分句。
+                parts = re.split(r"(?<=[。！？\n])|(?<=[，,])(?=请问|目前|现在|还剩)", reply.text)
+                extra = "".join(part for part in parts if not COMPLETION.search(part)).strip()
+                if extra and not reply.invalid_tool_calls and (rechecking or extra.endswith(("？", "?"))):
+                    return program(extra, "已保存")
                 if rechecking:
                     return program("请根据以上回执核对剩余要求。", "已保存 · 答复未收全")
                 rechecking = True
-                messages = [*messages, SystemMessage("应用会展示成功回执。再核对有无遗漏，继续执行或只回答未解决的问题，全部完成只回复核对完毕。")]
+                messages = [*messages, SystemMessage("应用会展示成功回执。再核对有无遗漏，继续执行或只输出查询结果、候选和追问，省略所有完成声明。纯写入全部完成只回复核对完毕。")]
                 continue
             if observations and observations[-1].name == "history":
                 break

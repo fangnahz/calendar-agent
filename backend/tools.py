@@ -1,6 +1,7 @@
 """模型可用的日程工具。所有写入返回已提交的快照。"""
 import json
 from contextvars import ContextVar
+from datetime import datetime, timedelta
 
 from langchain_core.tools import tool
 
@@ -23,8 +24,10 @@ def create_person(name: str) -> dict:
 
 
 @tool
-def create_people(names: list[str]) -> dict:
-    """一次创建多位人物。按用户列出的顺序传入完整姓名数组，每人一个元素。"""
+def create_people(names: list[str], allow_duplicates: bool = False) -> dict:
+    """一次创建多位人物。按用户列出的顺序传入完整姓名数组，每人一个元素。仅当用户明确要求创建多位同名者才传 allow_duplicates=true。"""
+    if not allow_duplicates:
+        names = list(dict.fromkeys(n.strip() for n in names))
     return store.write(request_id.get(), "people", names=names)
 
 
@@ -41,6 +44,30 @@ def search_schedule(start: str | None = None, end: str | None = None, item_id: i
     with store.database() as db:
         return [i for i in store.schedule(db, start, end, item_id)
                 if (attending is None or i["attending"] == attending) and (busy is None or i["busy"] == busy)]
+
+
+@tool
+def availability(start: str, end: str) -> dict:
+    """计算本人的连续空闲时段和实际忙碌分钟数，范围为本地起止时间。只在返回的空闲段内推荐。"""
+    start, end = store.minute(start), store.minute(end)
+    with store.database() as db:
+        items = store.schedule(db, start, end)
+
+    def minutes(a, b):
+        return (datetime.fromisoformat(b) - datetime.fromisoformat(a)) // timedelta(minutes=1)
+
+    free = []
+    cursor = start
+    for item in items:
+        if not item["busy"]:
+            continue
+        if cursor < item["start"]:
+            free.append((cursor, item["start"]))
+        cursor = max(cursor, item["end"])
+    if cursor < end:
+        free.append((cursor, end))
+    slots = [{"start": a, "end": b, "minutes": minutes(a, b)} for a, b in free]
+    return {"free": slots, "busy_minutes": minutes(start, end) - sum(s["minutes"] for s in slots)}
 
 
 @tool
@@ -74,12 +101,13 @@ def preview_schedule(start: str, item_id: int | None = None, end: str | None = N
 def save_schedule(item_id: int | None = None, title: str | None = None, start: str | None = None,
                   end: str | None = None, location: str | None = None,
                   person_ids: list[int] | None = None, names: list[str] | None = None,
-                  attending: bool | None = None, busy: bool | None = None) -> dict:
-    """实际创建或修改一项。创建给标题和开始时间；修改传日程 ID 和变化字段。其他参与人传完整 ID 列表或姓名，空数组清空其他人。attending 表示本人参与，busy 表示占用本人时间。"""
-    fields = {k: v for k, v in locals().items() if k != "item_id" and v is not None}
+                  attending: bool | None = None, busy: bool | None = None,
+                  only_if_free: bool = False) -> dict:
+    """实际创建或修改一项。创建给标题和开始时间；修改传日程 ID 和变化字段。其他参与人传完整 ID 列表或姓名，空数组清空其他人。attending 表示本人参与，busy 表示占用本人时间。用户要求无冲突才执行时传 only_if_free=true。"""
+    fields = {k: v for k, v in locals().items() if k not in ("item_id", "only_if_free") and v is not None}
     if not fields:
         raise store.Invalid("请说明要修改什么。")
-    return store.write(request_id.get(), "schedule", fields=fields, item_id=item_id)
+    return store.write(request_id.get(), "schedule", fields=fields, item_id=item_id, only_if_free=only_if_free)
 
 
 @tool

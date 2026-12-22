@@ -161,3 +161,45 @@ def test_migrate_self_into_person_and_participant(old_name, name):
     with store.database() as db:
         assert not db.execute("SELECT 1 FROM participant WHERE person=0").fetchone()
         assert store.profile(db)["aliases"] == ["小陈"]
+
+
+@pytest.mark.parametrize("start,end,overlap", [
+    ("14:00", "15:00", False), ("14:30", "15:30", True),
+    ("14:00", "17:00", True), ("15:00", "16:00", True),
+    ("15:15", "15:45", True), ("15:59", "16:01", True),
+    ("16:00", "16:30", False),
+])
+def test_conflict_boundaries(start, end, overlap):
+    day = "2026-09-05T"
+    review = save_schedule.invoke(dict(title="评审", start=day+"15:00"))["item"]
+    args = dict(title="讨论", start=day+start, end=day+end)
+    expected = [review] if overlap else []
+    assert preview_schedule.invoke(args)["conflicts"] == expected
+    assert save_schedule.invoke(args)["conflicts"] == expected
+
+
+def test_conditional_save_checks_latest_availability():
+    args = dict(title="读书", start="2026-09-05T14:00")
+    assert not preview_schedule.invoke(args)["conflicts"]
+    other = save_schedule.invoke(dict(title="临时会", start="2026-09-05T14:30"))["item"]
+    with pytest.raises(store.Invalid, match="临时会"):
+        save_schedule.invoke(dict(args, only_if_free=True))
+    assert search_schedule.invoke({}) == [other]
+    assert not save_schedule.invoke(dict(args, only_if_free=True, busy=False))["conflicts"]
+
+
+def test_availability_clips_merges_and_ignores_free():
+    from backend.tools import availability
+
+    day = "2026-09-05T"
+    window = dict(start=day+"09:00", end=day+"18:00")
+    assert availability.invoke(window)["busy_minutes"] == 0
+    for a, b in [("08:00", "10:00"), ("09:15", "09:30"), ("09:45", "11:00"),
+                 ("11:00", "11:30"), ("15:00", "16:00"), ("16:30", "19:00")]:
+        save_schedule.invoke(dict(title="会议", start=day+a, end=day+b))
+    save_schedule.invoke(dict(title="旁听", start=day+"12:00", busy=False))
+    assert availability.invoke(window) == {"busy_minutes": 300, "free": [
+        {"start": day+"11:30", "end": day+"15:00", "minutes": 210},
+        {"start": day+"16:00", "end": day+"16:30", "minutes": 30}]}
+    with pytest.raises(store.Invalid):
+        availability.invoke(dict(start=window["end"], end=window["start"]))

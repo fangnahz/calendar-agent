@@ -544,3 +544,14 @@ def test_delete_person_preserves_items_and_skips_deleted_members_on_restore(serv
         assert client.get(f"/items/{key}").json()["people"] == [{"id": 3, "name": "李四"}]
     delete(3)
     assert store.write(None, "person", name="新人")["person"]["id"] == 4
+
+
+def test_availability_trace(server):
+    client, invoke = server
+    invoke.side_effect = [AIMessage(content="", tool_calls=[{
+        "name": "availability", "id": "free",
+        "args": {"start": "2026-09-05T09:00", "end": "2026-09-05T12:00"},
+    }]), AIMessage(content="整个上午都有空。")]
+    frames = events(client, "明早九点到十二点有空吗？")
+    assert {"step": "空闲 1 段 · 忙碌 0 分钟"} in frames
+    assert frames[-1]["answer"] == "整个上午都有空。"

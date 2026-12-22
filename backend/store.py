@@ -218,7 +218,7 @@ def schedule(db, start=None, end=None, item_id=None):
     return items
 
 
-def change(db, fields, item_id=None, *, preview=False, delete=False, keep_duration=True):
+def change(db, fields, item_id=None, *, preview=False, delete=False, keep_duration=True, only_if_free=False):
     before = None
     if item_id is not None:
         found = schedule(db, item_id=item_id)
@@ -273,6 +273,8 @@ def change(db, fields, item_id=None, *, preview=False, delete=False, keep_durati
     conflicts = []
     if item["busy"]:
         conflicts = [other for other in schedule(db, start, end) if other["id"] != item_id and other["busy"]]
+    if only_if_free and conflicts:
+        raise Invalid("时间与" + "、".join(f"「{c['title']}」" for c in conflicts) + "重叠，未保存。")
     if not preview:
         if before == item:
             raise Invalid("日程已是这个安排，无需修改。")

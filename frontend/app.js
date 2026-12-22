@@ -27,7 +27,7 @@ function select(s) {
 }
 
 const tools = {
-  search_schedule:'查询日程', preview_schedule:'检查时间冲突', compare_schedule:'比较日程',
+  availability:'查询空闲时段', search_schedule:'查询日程', preview_schedule:'检查时间冲突', compare_schedule:'比较日程',
   save_schedule:'保存日程', delete_schedule:'删除日程', history:'查询变更记录',
   list_people:'查询人物', create_person:'添加人物', create_people:'批量添加人物', merge_people:'合并人物'
 }

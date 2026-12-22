@@ -245,7 +245,9 @@ class Conversations:
                             record(step=f"{tool} {confirmations[-1]}")
                         else:
                             snapshot = value.text
-                            if tool == "compare_schedule":
+                            if tool == "availability":
+                                summary = f"空闲 {len(payload['free'])} 段 · 忙碌 {payload['busy_minutes']} 分钟"
+                            elif tool == "compare_schedule":
                                 meta.setdefault("charts", []).append(payload)
                                 summary = f"时间比较 · {len(payload['comparison'])} 项"
                             elif tool == "preview_schedule":

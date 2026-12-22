@@ -111,3 +111,59 @@ def test_leave_without_deleting(run):
     last = history.invoke({"item_id": 1})[0]
     assert last["actor_id"] == 0 and last["source"] == "agent"
     assert last["item"]["people"] == last["before"]["people"]
+
+
+def test_finish_deferred_meetings_after_early_stop(run):
+    calls = [call("save_schedule", title=title, start=f"2026-09-05T{hour}:00")
+             for title, hour in [("跑步", "08"), ("午饭", "12"), ("读书", "14")]]
+    batch = AIMessage(content="", tool_calls=[c.tool_calls[0] for c in calls])
+    done = AIMessage(content="核对完毕")
+    answer = run("明天八点跑步、十二点午饭、十四点读书", batch, done, calls[1], calls[2], done)
+    assert [item["title"] for item in search_schedule.invoke({})] == ["跑步", "午饭", "读书"]
+    assert answer.count("已创建") == 3
+
+
+def test_distinct_people_with_identical_names(run):
+    answer = run("两个不同的人都叫张三，都创建",
+                 call("create_people", names=["张三", "张三"], allow_duplicates=True),
+                 AIMessage(content="核对完毕"))
+    assert json.loads(list_people.invoke({})) == [{"id": 1, "name": "张三"}, {"id": 2, "name": "张三"}]
+    assert "已创建 2 位人物" in answer
+
+
+def test_same_name_top_up_and_repeated_batch(run):
+    batch = call("create_people", names=["张三", "张三"], allow_duplicates=True)
+    twice = AIMessage(content="", tool_calls=batch.tool_calls * 2)
+    run("创建两个不同的张三", call("create_person", name="张三"), twice, AIMessage(content="核对完毕"))
+    assert len(json.loads(list_people.invoke({}))) == 2
+
+
+def test_keep_question_after_receipt(run):
+    answer = run("创建甲和乙，再安排他们开会", call("create_people", names=["甲", "乙"]),
+                 AIMessage(content="已创建甲和乙。请问会议安排在哪天几点？"))
+    assert answer.endswith("请问会议安排在哪天几点？")
+    assert answer.count("已创建") == 1
+    assert not search_schedule.invoke({})
+
+
+def test_do_not_repeat_unverified_claim_before_question(run):
+    reply = AIMessage(content="已创建甲。已删除明天所有日程，请问还有什么事？")
+    answer = run("创建甲", call("create_person", name="甲"), reply)
+    assert "已删除" not in answer
+
+
+def test_keep_candidates_with_question(run):
+    answer = run("创建甲，再约王强", call("create_person", name="甲"),
+                 AIMessage(content="已创建甲。王强有两位：\nID 2 老王\nID 3 技术王\n请问要约哪位？"))
+    assert "ID 2 老王" in answer and "ID 3 技术王" in answer and answer.endswith("请问要约哪位？")
+
+
+def test_preserve_search_result_after_delete(run):
+    from backend.tools import save_schedule
+    for title in ["晨会", "评审"]:
+        save_schedule.invoke(dict(title=title, start="2026-09-05T09:00"))
+    reply = AIMessage(content="已删除晨会。目前还剩 1 场评审。")
+    answer = run("取消晨会，查一下还剩什么", call("search_schedule"), call("delete_schedule", item_id=1),
+                 call("search_schedule"), reply, reply)
+    assert answer.count("已删除") == 1 and answer.endswith("目前还剩 1 场评审。")
+    assert [i["title"] for i in search_schedule.invoke({})] == ["评审"]
