@@ -32,6 +32,7 @@
 </nav>
 <div id="options" popover></div>
 <dialog id="question"><form><h2></h2><p></p><input aria-label="会话标题" maxlength="100">
+  <textarea aria-label="记忆内容" rows="4" maxlength="500" hidden></textarea>
   <div class="row"><button class="push" type="button">取消</button><button type="submit"></button></div>
 </form></dialog>
 <div class="split" id="leftSplit" role="separator" aria-orientation="vertical" aria-label="调整历史栏宽度" tabindex="0"></div>
@@ -149,6 +150,12 @@
         </div>
       </div>
       <div id="personInfo" role="status"></div>
+      <section id="memories" hidden>
+        <div class="row"><h2>长期记忆</h2><button id="addMemory" type="button" class="push outline">添加记忆</button></div>
+        <small>跨会话使用，可能发送给模型。遗忘不会删除原始对话。</small>
+        <div id="memoryList"></div>
+        <div id="memoryInfo" role="status"></div>
+      </section>
     </form>
   </div>
 </aside>

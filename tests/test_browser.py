@@ -720,3 +720,44 @@ def test_alias_tags_keep_drafts_and_remove_individually(desktop):
     expect(page.locator("#personInfo")).to_contain_text("已保存")
     assert client.get("/people").json()[0]["aliases"] == ["王工", "阿远", "小王", "王老师", "王总"]
     expect(page.locator("#aliasTags button")).to_have_count(5)
+
+
+def test_manage_memories(desktop):
+    client, page, _ = desktop
+    create_person.invoke({"name": "甲"})
+    open_people(page, client)
+    page.locator(".selfLink").click()
+    page.locator("#addMemory").click()
+    page.get_by_label("记忆内容").fill("上午专注工作")
+    page.get_by_text("保存记忆", exact=True).click()
+    rows = page.locator("#memoryList")
+    expect(rows).to_contain_text("上午专注工作")
+    rows.get_by_text("编辑").click()
+    page.get_by_label("记忆内容").fill("下午专注工作")
+    page.get_by_text("保存记忆", exact=True).click()
+    expect(rows).to_contain_text("下午专注工作")
+    page.locator(".personLink").click()
+    expect(rows).to_contain_text("暂无长期记忆")
+    page.reload()
+    page.locator("#peopleTab").click()
+    page.locator(".selfLink").click()
+    expect(rows).to_contain_text("下午专注工作")
+    rows.get_by_text("遗忘").click()
+    page.get_by_text("确认遗忘", exact=True).click()
+    expect(rows).to_contain_text("暂无长期记忆")
+    assert client.get("/people/0/memories").json() == []
+
+
+def test_memory_source_opens_original_chat(desktop):
+    from test_loop import call
+    client, page, invoke = desktop
+    open_people(page, client)
+    invoke.side_effect = [call("recall_memory", person_id=0), call("remember", person_id=0, content="喜欢下午开会"),
+                          AIMessage(content="核对完毕")]
+    send(page, "记住我喜欢下午开会")
+    expect(page.locator("main")).to_contain_text("已记住")
+    page.locator(".historyBar #new").click()
+    expect(page.locator("main .user")).to_have_count(0)
+    page.locator(".selfLink").click()
+    page.locator("#memoryList").get_by_text("来源").click()
+    expect(page.locator("main .user")).to_have_text("记住我喜欢下午开会")

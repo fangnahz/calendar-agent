@@ -342,7 +342,16 @@ input.oninput=()=>{
 
 async function boot() {
   layout()
-  dataPanel()
+  dataPanel(request=>{
+    for (const session of sessions.values()) {
+      const index = session.turns.findIndex(t=>t.request===request)
+      if (index<0) continue
+      select(session)
+      log.querySelectorAll('.user')[index]?.scrollIntoView({block:'center'})
+      return true
+    }
+    return false
+  })
   try {
     const rows=await read('/sessions')
     for (const [id,turns] of Object.entries(rows)) {

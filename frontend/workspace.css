@@ -277,3 +277,11 @@ dialog::backdrop,#shade { background:#0007 }
   #month .row .switch button { padding-inline:6px }
   .dateNav button { padding-inline:6px }
 }
+
+#memories { margin-top:12px; border-top:1px solid var(--line); padding-top:12px }
+#memoryList { margin-top:10px; overflow-wrap:anywhere }
+#memoryList p { white-space:pre-wrap; padding:10px 0 3px; border-top:1px solid var(--line) }
+#memoryList .row { gap:4px; flex-wrap:wrap; margin-bottom:6px }
+#memoryList button { padding:4px 6px; font-size:12px }
+#memoryInfo { color:var(--a); font-size:13px }
+#question textarea { width:100%; border:1px solid var(--line); padding:8px; border-radius:8px; resize:vertical; margin-bottom:12px }

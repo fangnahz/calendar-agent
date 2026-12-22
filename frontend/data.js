@@ -7,6 +7,8 @@ const aliases = form.elements.namedItem('aliases')
 const info = $('#personInfo')
 const list = $('#people')
 const prefix = 'calendar.form.'
+const memoryList = $('#memoryList'), memoryInfo = $('#memoryInfo')
+let memoryRevision = 0, openSource
 let people = [], selected, original, revision = 0, locked = false
 const recovering = new Set()
 const tags = $('#aliasTags')
@@ -57,6 +59,7 @@ aliases.oncompositionend = ()=>addAliases(false)
 
 function update() {
   $('#add').disabled = locked
+  for (const node of $('#memories').querySelectorAll('button')) node.disabled = locked
   for (const node of [name,aliases]) node.readOnly = locked
   for (const node of tags.querySelectorAll('button')) node.disabled = locked
   $('#cancel').disabled = locked
@@ -65,6 +68,9 @@ function update() {
 }
 function edit(person, adding=false) {
   selected = person?.id
+  $('#memories').hidden = selected==null
+  memoryInfo.textContent = ''
+  loadMemories()
   form.hidden = !person && !adding
   $('#personTitle').textContent = selected===0 ? '本人资料' : selected ? '编辑人物' : '新增人物'
   name.required = selected!==0
@@ -77,6 +83,49 @@ function edit(person, adding=false) {
   update()
   for (const row of list.querySelectorAll('[data-id]')) row.setAttribute('aria-pressed',selected===Number(row.dataset.id))
 }
+async function loadMemories() {
+  const seq = ++memoryRevision
+  if (selected==null) return
+  memoryList.textContent = '读取中…'
+  try {
+    const rows = await read('/people/'+selected+'/memories')
+    if (seq!==memoryRevision) return
+    memoryList.textContent = rows.length ? '' : '暂无长期记忆'
+    for (const row of rows) {
+      const actions = el('div',null,'row')
+      actions.append(el('small',row.created_at.slice(0,16)+' · '+(row.source_request?'对话':'手动')))
+      if (row.source_request) actions.append(button('来源',()=>{
+        if (!openSource(row.source_request)) memoryInfo.textContent='原会话不可用。'
+      }))
+      actions.append(button('编辑',()=>changeMemory(row),'push'),button('遗忘',()=>changeMemory(row,true),'danger'))
+      memoryList.append(el('p',row.content),actions)
+    }
+    for (const node of memoryList.querySelectorAll('button')) node.disabled = locked
+  } catch {
+    if (seq===memoryRevision) memoryList.replaceChildren('记忆读取失败',button('重试',loadMemories))
+  }
+}
+
+async function changeMemory(row, forget=false) {
+  const id = selected
+  if (locked || id==null) return
+  const body = {person_id:id, memory_id:row?.id, operation:forget?'forget':'remember'}
+  if (forget) {
+    if (!await ask('遗忘这条记忆？','同时清除其旧版本。原始对话仍会保留。','确认遗忘')) return
+  } else {
+    body.content = await ask(row?'编辑记忆':'添加记忆','一条事实或偏好，最多 500 字。','保存记忆',row?.content || '',true)
+    if (!body.content || body.content===row?.content) return
+  }
+  if (id!==selected || locked) return
+  locked=true
+  update()
+  const result = await submit(body)
+  locked=false
+  update()
+  await loadMemories()
+  if (id===selected) memoryInfo.textContent = result.state==='saved' ? receipt(result.result) : result.reason || '未写入'
+}
+
 function select(person) {
   if (locked || (!form.hidden && selected === person?.id)) return
   protect(dirty(), () => {
@@ -88,7 +137,7 @@ async function removePerson(p) {
   if (locked) return
   const warning = selected===p.id && dirty() ? '未保存的修改也会丢失。' : ''
   if (!await ask('删除「'+p.name+'」（ID '+p.id+'）？',
-    warning+'将从所有日程中移除此人，保留日程和其他参与人。删除后无法撤销。','删除')) return
+    warning+'将清除其长期记忆，并从所有日程中移除此人，保留日程和其他参与人。删除后无法撤销。','删除')) return
   locked=true
   update()
   const outcome=await submit({operation:'deletePerson',id:p.id})
@@ -147,6 +196,7 @@ export async function loadPeople() {
 export function refresh() { return Promise.all([loadPeople(),loadCalendar()]) }
 
 function receipt(result) {
+  if (result.memory_id) return result.action==='forget'?'已遗忘记忆':'已保存记忆'
   if (result.deleted_person) return '已删除人物 '+result.deleted_person.name
   if (result.deleted) return '已删除 '+result.deleted.length+' 项日程'
   if (result.restored) return '已恢复 '+result.restored.length+' 项日程'
@@ -157,7 +207,7 @@ function pending(record, resolve) {
   $('#pending').append(node)
   const key = prefix+record.request
   const label = record.operation==='deletePerson' ? '删除人物 ID '+record.id :
-    record.operation ? ({create:'新增日程',delete:'删除日程',restore:'恢复日程'})[record.operation] :
+    record.operation ? ({remember:'保存记忆',forget:'遗忘记忆',create:'新增日程',delete:'删除日程',restore:'恢复日程'})[record.operation] :
     record.item ? '日程 ID '+record.item :
     (record.id===0?'编辑本人资料':record.id?'编辑人物 ID '+record.id:'新增人物')+' · '+(record.name ?? '别名')
   async function verify(stop=false) {
@@ -210,10 +260,11 @@ function pending(record, resolve) {
 async function submit(body) {
   const record = {...body,request:crypto.randomUUID()}
   const key = prefix+record.request
-  if (!remember(key,record)) return {state:'absent',reason:'浏览器无法保存核对凭据，未发送。请允许本地存储。'}
+  const pendingRecord = record.operation==='remember' ? {...record,content:undefined} : record
+  if (!remember(key,pendingRecord)) return {state:'absent',reason:'浏览器无法保存核对凭据，未发送。请允许本地存储。'}
   try {
     const {item,operation,...payload} = record
-    const routes = {create:'/items',delete:'/items/delete',restore:'/items/restore',deletePerson:'/people/delete'}
+    const routes = {remember:'/memories',forget:'/memories/forget',create:'/items',delete:'/items/delete',restore:'/items/restore',deletePerson:'/people/delete'}
     const url = operation ? routes[operation] : item ? '/items/'+item : '/people'
     const result = await read(url,post(payload,item?'PATCH':'POST'))
     if (result.state==='saved' || result.state==='absent') {
@@ -223,7 +274,9 @@ async function submit(body) {
   } catch { /* 请求可能已经提交，改走只读核对。 */ }
   return new Promise(resolve=>pending(record,resolve))
 }
-export function dataPanel() {
+export function dataPanel(showSource) {
+  openSource = showSource
+  $('#addMemory').onclick = ()=>changeMemory()
   calendar(submit)
   function switchTab(person) {
     $('#scheduleTab').setAttribute('aria-pressed',!person)

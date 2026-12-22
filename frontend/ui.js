@@ -151,8 +151,11 @@ export function popup(menu, anchor) {
   menu.querySelector('button')?.focus()
 }
 
-export function ask(title, description, action, initial=null) {
-  const dialog = $('#question'), field = $('#question input'), submit = $('#question [type=submit]')
+export function ask(title, description, action, initial=null, multiline=false) {
+  const field = multiline ? $('#question textarea') : $('#question input')
+  $('#question input').hidden = multiline
+  $('#question textarea').hidden = !multiline
+  const dialog = $('#question'), submit = $('#question [type=submit]')
   $('#question h2').textContent = title
   $('#question p').textContent = description
   field.hidden = initial===null
@@ -168,6 +171,9 @@ export function ask(title, description, action, initial=null) {
   dialog.showModal()
   if (!field.hidden) { field.focus(); field.select() }
   return new Promise(resolve => {
-    dialog.onclose = () => resolve(dialog.returnValue==='ok' && (field.hidden || field.value.trim()))
+    dialog.onclose = () => {
+      resolve(dialog.returnValue==='ok' && (field.hidden || field.value.trim()))
+      field.value = ''
+    }
   })
 }

@@ -42,6 +42,19 @@ class DeletePerson(BaseModel):
     id: int = Field(gt=0)
 
 
+class Memory(BaseModel):
+    request: UUID
+    person_id: int = Field(ge=0)
+    memory_id: int | None = Field(default=None, gt=0)
+    content: str = Field(max_length=500)
+
+
+class Forget(BaseModel):
+    request: UUID
+    person_id: int = Field(ge=0)
+    memory_id: int = Field(gt=0)
+
+
 class DeleteItems(BaseModel):
     request: UUID
     ids: list[int] = Field(min_length=1)
@@ -128,7 +141,7 @@ def create_app(model=None):
 
     def submit(key, action, **args):
         with journal.database() as db:
-            fresh = journal.register(db, key, [action, args], "writing")
+            fresh = journal.register(db, key, store.submission_payload(action, args), "writing")
         if not fresh:
             return journal.check(key)
         try:
@@ -141,6 +154,19 @@ def create_app(model=None):
         with journal.database() as db:
             journal.phase(db, key, "done")
         return {"state": "saved", "result": result}
+
+    @app.get("/people/{person_id}/memories")
+    def memories(person_id: int):
+        with store.database() as db:
+            return store.memories(db, person_id)
+
+    @app.post("/memories")
+    def remember(memory: Memory):
+        return submit(str(memory.request), "remember", **memory.model_dump(exclude={"request"}))
+
+    @app.post("/memories/forget")
+    def forget(memory: Forget):
+        return submit(str(memory.request), "forget", **memory.model_dump(exclude={"request"}))
 
     @app.post("/people")
     def save_person(person: Person):

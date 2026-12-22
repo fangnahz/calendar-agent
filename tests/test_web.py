@@ -557,3 +557,22 @@ def test_availability_trace(server):
     frames = events(client, "明早九点到十二点有空吗？")
     assert {"step": "空闲 1 段 · 忙碌 0 分钟"} in frames
     assert frames[-1]["answer"] == "整个上午都有空。"
+
+
+def test_memory_form_idempotency_and_stale_edit(server):
+    client, _ = server
+    body = {"request": str(uuid4()), "person_id": 0, "content": "午间休息"}
+    result = client.post("/memories", json=body).json()
+    assert result["state"] == "saved"
+    assert client.post("/memories", json=body).json() == result
+    assert client.post("/memories", json={**body, "content": "变更"}).status_code == 409
+    assert client.get("/requests/"+body["request"]).json() == result
+    assert client.get("/people/0/memories").json()[0]["content"] == "午间休息"
+    change = {**body, "request": str(uuid4()), "content": "午间散步", "memory_id": 1}
+    assert client.post("/memories", json=change).json()["state"] == "saved"
+    assert client.post("/memories", json={**change, "request": str(uuid4())}).json()["state"] == "absent"
+    assert client.post("/memories/forget", json={"request": str(uuid4()), "person_id": 0,
+                                                "memory_id": 2}).json()["state"] == "saved"
+    assert client.get("/people/0/memories").json() == []
+    with closing(sqlite3.connect("data/sessions.sqlite3")) as db:
+        assert all("午间" not in r[0] for r in db.execute("SELECT payload FROM submission"))
