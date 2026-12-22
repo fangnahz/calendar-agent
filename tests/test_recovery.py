@@ -119,7 +119,7 @@ def test_counts_failure_and_intercept(model):
         create(" "), create("甲", "乙"), create("甲", "甲"), query(), RuntimeError("secret")
     ]
     with running_client(model) as client:
-        for counts in [(1, 0), (1, 0), (1, 1), (2, 1)]:
+        for counts in [(1, 0), (1, 1), (1, 1), (2, 1)]:
             result = chat(client, str(uuid4()), "测试")
             kinds = [pair[0] for pair in result["meta"]["trace"]]
             assert (kinds.count("model"), kinds.count("tool")) == counts
@@ -253,3 +253,18 @@ def test_no_delete_by_stale_id_and_manual_field_patch(model):
         assert frame["meta"]["status"] == "未执行"
         result = client.patch("/items/1", json={"request": str(uuid4()), "start": "2026-09-05T10:30"}).json()
         assert result["result"]["item"]["end"] == "2026-09-05T11:00"
+
+
+def test_batch_receipt_after_restart(model):
+    key = str(uuid4())
+    model.bind_tools.return_value.invoke.return_value = create("甲", "乙")
+    with running_client(model) as client:
+        result = chat(client, str(uuid4()), "创建甲，乙", key)
+        tools = [value for kind, value in result["meta"]["trace"] if kind == "tool"]
+        assert tools == ["create_people"]
+    with running_client(model) as client:
+        receipt = client.get(f"/requests/{key}").json()
+        assert receipt["state"] == "saved"
+        assert receipt["result"]["people"] == client.get("/people").json() == [
+            {"id": 1, "name": "甲"}, {"id": 2, "name": "乙"}
+        ]
